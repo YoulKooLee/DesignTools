@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>离线思维导图（版本6）</title>
+<title>离线思维导图（版本7）</title>
 <style>
   *{box-sizing:border-box}
   :root{
@@ -54,10 +54,12 @@
   #relwire{z-index:4}
   .box:hover,.box.dragging{z-index:6}
   .rel-hit{fill:none;stroke:transparent;stroke-width:16;pointer-events:stroke;cursor:pointer}
-  .rel-path,.rel-halo,.rel-preview,.rel-label{pointer-events:none;fill:none}
+  .rel-path,.rel-halo,.rel-preview{pointer-events:none;fill:none}
   .rel-halo{stroke:#fff;stroke-width:7}
   .rel-preview{stroke-width:2;stroke-dasharray:6 4}
-  .rel-label{font-size:12px;paint-order:stroke;stroke:#fff;stroke-width:3px;stroke-linejoin:round}
+  /* v7: 文案标签独立底色 + 可见 fill（旧版被 fill:none 覆盖导致全透明） */
+  .rel-label{font-size:12px;font-weight:600;pointer-events:none;paint-order:stroke;stroke-width:3px;stroke-linejoin:round}
+  .rel-label-bg{pointer-events:none}
   .rel-dot{pointer-events:all;cursor:pointer}
 
   .box{position:absolute;left:0;top:0;will-change:transform}
@@ -195,8 +197,11 @@
   /* 内联编辑条 */
   #inlineEd,#palette{position:fixed;z-index:140;display:none;left:0;top:0}
   #inlineEd.open,#palette.open{display:block}
-  .ie-box,.pal-box{background:var(--panel);border:1px solid var(--border2);border-radius:10px;
+  .ie-box,.pal-box{position:relative;background:var(--panel);border:1px solid var(--border2);border-radius:10px;
     box-shadow:0 12px 36px rgba(15,23,42,.22);padding:12px;width:280px}
+  .ie-x,.pal-x{position:absolute;right:9px;top:9px;width:22px;height:22px;line-height:20px;text-align:center;
+    border:0;border-radius:5px;background:transparent;color:var(--sub);font:inherit;font-size:16px;cursor:pointer;padding:0}
+  .ie-x:hover,.pal-x:hover{background:var(--accent-soft);color:var(--accent)}
   .ie-title{font-size:12px;font-weight:700;color:var(--sub);margin-bottom:8px}
   .ie-box textarea{width:100%;border:1px solid var(--border);border-radius:6px;padding:7px 9px;
     font:inherit;font-size:13px;color:var(--text);background:var(--bg);resize:vertical;box-sizing:border-box}
@@ -208,7 +213,7 @@
   .ie-acts button.primary,.pal-hex button{background:var(--accent);border-color:var(--accent);color:#fff}
   /* 色板 */
   .pal-box{width:268px}
-  .pal-def{display:block;width:100%;font:inherit;font-size:12px;padding:6px 9px;margin-bottom:9px;
+  .pal-def{display:block;width:100%;font:inherit;font-size:12px;padding:6px 34px 6px 9px;margin-bottom:9px;
     border:1px solid var(--border);border-radius:6px;background:var(--bg);color:var(--text);cursor:pointer;text-align:left}
   .pal-def:hover{border-color:var(--accent)}
   .pal-grid{display:grid;grid-template-columns:repeat(10,1fr);gap:3px;margin-bottom:8px}
@@ -782,7 +787,9 @@
   function openInlineEditor(anchor, o) {
     closeInline();
     var box = document.createElement('div'); box.className = 'ie-box';
-    var h = document.createElement('div'); h.className = 'ie-title'; h.textContent = o.title || '输入'; box.appendChild(h);
+    var h = document.createElement('div'); h.className = 'ie-title'; h.textContent = o.title || '输入';
+    var ix = document.createElement('button'); ix.className = 'ie-x'; ix.type = 'button'; ix.textContent = '×'; ix.title = '关闭 (Esc)';
+    ix.addEventListener('click', function () { done(false); }); h.appendChild(ix); box.appendChild(h);
     var ta = document.createElement('textarea'); ta.rows = o.multiline ? 3 : 1;
     ta.placeholder = o.placeholder || ''; ta.value = o.value || '';
     if (o.hideInput) ta.style.display = 'none';
@@ -796,7 +803,7 @@
     inlineEl.innerHTML = ''; inlineEl.appendChild(box); inlineEl.classList.add('open');
     positionFloating(inlineEl, anchor, box);
     ta.focus(); ta.select();
-    function done(save) { var v = ta.value; closeInline(); if (save && o.onOK) o.onOK(v); }
+    function done(save) { var v = ta.value; closePalette(); closeInline(); if (save && o.onOK) o.onOK(v); }
     ok.addEventListener('click', function () { done(true); });
     cancel.addEventListener('click', function () { done(false); });
     ta.addEventListener('keydown', function (e) {
@@ -838,6 +845,8 @@
   function openColorPalette(anchor, current, onPick) {
     closePalette();
     var box = document.createElement('div'); box.className = 'pal-box';
+    var px = document.createElement('button'); px.className = 'pal-x'; px.type = 'button'; px.textContent = '×'; px.title = '关闭 (Esc)';
+    px.addEventListener('click', closePalette); box.appendChild(px);
     var def = document.createElement('button'); def.className = 'pal-def'; def.textContent = '默认 / 无填充';
     def.addEventListener('click', function () { onPick(''); closePalette(); }); box.appendChild(def);
     function pick(c) { closePalette(); onPick(c); }
@@ -864,19 +873,120 @@
     });
     box.appendChild(more); box.appendChild(hexRow);
     paletteEl.innerHTML = ''; paletteEl.appendChild(box); paletteEl.classList.add('open');
-    positionFloating(paletteEl, anchor, box);
+    // 由内联编辑弹窗内的色块唤出时，改为在弹窗右侧并排，避免压住确定/取消按钮
+    var host = anchor && anchor.closest ? anchor.closest('.ie-box') : null;
+    if (host) {
+      var hr = host.getBoundingClientRect();
+      positionFloating(paletteEl, { x:hr.right + 8, y:hr.top }, box);
+    } else positionFloating(paletteEl, anchor, box);
   }
   function relColor(r) { return r.color || T('rel'); }
-  function relGeom(r) {
-    var a = nodeById.get(r.from), b = nodeById.get(r.to);
-    if (!a || !b || !elMap.has(a) || !elMap.has(b)) return null;
-    return { x1:a.x + (a._w || size(a).w) / 2 + OFF, y1:a.y + (a._h || size(a).h) / 2 + OFF,
-      x2:b.x + (b._w || size(b).w) / 2 + OFF, y2:b.y + (b._h || size(b).h) / 2 + OFF };
+
+  /* ============ v7 连线避障路由 ============
+     世界坐标计算，最终统一 +offX/+offY；端点一律从方框边缘引出，绝不从中心出发。 */
+  function boxOf(n) { return { x:n.x, y:n.y, w:n._w || size(n).w, h:n._h || size(n).h }; }
+  function relObstacles(skipA, skipB) {
+    var arr = [];
+    elMap.forEach(function (v, n) {
+      if (n === skipA || n === skipB) return;
+      var b = boxOf(n); arr.push(b);
+    });
+    return arr;
   }
-  function relPath(g) {
-    var mx = (g.x1 + g.x2) / 2, my = (g.y1 + g.y2) / 2 - Math.abs(g.x1 - g.x2) * 0.14;
-    return { d:'M' + g.x1 + ' ' + g.y1 + ' Q' + mx + ' ' + my + ' ' + g.x2 + ' ' + g.y2, mx:mx, my:my };
+  function relAnchors(a, b) {
+    var A = boxOf(a), B = boxOf(b);
+    var acx = A.x + A.w / 2, acy = A.y + A.h / 2, bcx = B.x + B.w / 2, bcy = B.y + B.h / 2;
+    var dx = bcx - acx, dy = bcy - acy, stub = 22;
+    var horiz = Math.abs(dx) >= Math.abs(dy) * 0.55;
+    var p1, p2, d1, d2;
+    if (horiz) {
+      var sg = dx >= 0 ? 1 : -1;
+      p1 = { x:sg > 0 ? A.x + A.w : A.x, y:acy };
+      p2 = { x:sg > 0 ? B.x : B.x + B.w, y:bcy };
+      d1 = { x:sg, y:0 }; d2 = { x:-sg, y:0 };
+    } else {
+      var sg2 = dy >= 0 ? 1 : -1;
+      p1 = { x:acx, y:sg2 > 0 ? A.y + A.h : A.y };
+      p2 = { x:bcx, y:sg2 > 0 ? B.y : B.y + B.h };
+      d1 = { x:0, y:sg2 }; d2 = { x:0, y:-sg2 };
+    }
+    return { p1:p1, p2:p2,
+      s1:{ x:p1.x + d1.x * stub, y:p1.y + d1.y * stub },
+      s2:{ x:p2.x + d2.x * stub, y:p2.y + d2.y * stub } };
   }
+  function smoothPath(pts, r, ox, oy) {
+    ox = ox || 0; oy = oy || 0;
+    var F = function (p) { return (p.x + ox) + ' ' + (p.y + oy); };
+    if (pts.length < 2) return '';
+    var d = 'M' + F(pts[0]);
+    for (var i = 1; i < pts.length - 1; i++) {
+      var p0 = pts[i - 1], p1 = pts[i], p2 = pts[i + 1];
+      var l1 = Math.hypot(p1.x - p0.x, p1.y - p0.y) || 1, l2 = Math.hypot(p2.x - p1.x, p2.y - p1.y) || 1;
+      var rr = Math.min(r, l1 / 2, l2 / 2);
+      var A = { x:p1.x - (p1.x - p0.x) / l1 * rr, y:p1.y - (p1.y - p0.y) / l1 * rr };
+      var B = { x:p1.x + (p2.x - p1.x) / l2 * rr, y:p1.y + (p2.y - p1.y) / l2 * rr };
+      d += ' L' + F(A) + ' Q' + F(p1) + ' ' + F(B);
+    }
+    d += ' L' + F(pts[pts.length - 1]);
+    return d;
+  }
+  function samplePath(pts) {
+    var out = [];
+    for (var i = 0; i < pts.length - 1; i++) {
+      var p = pts[i], q = pts[i + 1];
+      var n = Math.max(2, Math.ceil(Math.hypot(q.x - p.x, q.y - p.y) / 14));
+      for (var j = 0; j < n; j++) out.push({ x:p.x + (q.x - p.x) * j / n, y:p.y + (q.y - p.y) * j / n });
+    }
+    out.push(pts[pts.length - 1]); return out;
+  }
+  function routeCost(pts, obs) {
+    var sp = samplePath(pts), hit = 0, len = 0;
+    for (var i = 0; i < sp.length; i++) {
+      var p = sp[i];
+      if (i) len += Math.hypot(p.x - sp[i - 1].x, p.y - sp[i - 1].y);
+      for (var j = 0; j < obs.length; j++) {
+        var o = obs[j], pad = 8;
+        if (p.x > o.x - pad && p.x < o.x + o.w + pad && p.y > o.y - pad && p.y < o.y + o.h + pad) { hit++; break; }
+      }
+    }
+    return { hit:hit, len:len };
+  }
+  /* 候选：直连柔和曲线 / 上绕 / 下绕 / 左绕 / 右绕；按「穿障点数 → 长度 → 直连优先」评分 */
+  function routeRel(a, b, seed, offX, offY) {
+    var A = relAnchors(a, b), obs = relObstacles(a, b);
+    var lane = 26 + ((seed || 0) % 6) * 16;
+    var midX = (A.s1.x + A.s2.x) / 2, midY = (A.s1.y + A.s2.y) / 2;
+    var cands = [];
+    var directPts = [A.p1, A.s1, { x:midX, y:A.s1.y }, { x:midX, y:A.s2.y }, A.s2, A.p2];
+    var directD = 'M' + (A.p1.x + offX) + ' ' + (A.p1.y + offY) +
+      ' L' + (A.s1.x + offX) + ' ' + (A.s1.y + offY) +
+      ' C' + (midX + offX) + ' ' + (A.s1.y + offY) + ' ' + (midX + offX) + ' ' + (A.s2.y + offY) + ' ' + (A.s2.x + offX) + ' ' + (A.s2.y + offY) +
+      ' L' + (A.p2.x + offX) + ' ' + (A.p2.y + offY);
+    cands.push({ cost:routeCost(directPts, obs), bias:0, d:directD, mid:{ x:midX, y:midY } });
+    var minTop = 1e9, maxBot = -1e9, minLeft = 1e9, maxRight = -1e9;
+    obs.forEach(function (o) {
+      minTop = Math.min(minTop, o.y); maxBot = Math.max(maxBot, o.y + o.h);
+      minLeft = Math.min(minLeft, o.x); maxRight = Math.max(maxRight, o.x + o.w);
+    });
+    if (minTop < 1e9) {
+      [minTop - lane, maxBot + lane].forEach(function (cy, k) {
+        var pts = [A.p1, A.s1, { x:A.s1.x, y:cy }, { x:A.s2.x, y:cy }, A.s2, A.p2];
+        cands.push({ cost:routeCost(pts, obs), bias:1 + k, pts:pts, mid:{ x:midX, y:cy } });
+      });
+      [minLeft - lane, maxRight + lane].forEach(function (cx, k) {
+        var pts = [A.p1, A.s1, { x:cx, y:A.s1.y }, { x:cx, y:A.s2.y }, A.s2, A.p2];
+        cands.push({ cost:routeCost(pts, obs), bias:3 + k, pts:pts, mid:{ x:cx, y:midY } });
+      });
+    }
+    var score = function (c) { return c.cost.hit * 100000 + c.cost.len + c.bias * 400; };
+    var best = cands[0];
+    cands.forEach(function (c) { if (score(c) < score(best)) best = c; });
+    var d = best.pts ? smoothPath(best.pts, 18, offX, offY) : best.d;
+    return { d:d, mx:best.mid.x + offX, my:best.mid.y + offY,
+      p1:{ x:A.p1.x + offX, y:A.p1.y + offY }, p2:{ x:A.p2.x + offX, y:A.p2.y + offY },
+      hits:best.cost.hit };
+  }
+  function labelWidth(label) { return Math.max(30, label.length * 12 + 18); }
   function drawRels() {
     relWire.innerHTML = '';
     var defs = svgEl('defs', {}), cols = {};
@@ -887,31 +997,39 @@
       mk.appendChild(svgEl('path', { d:'M0,0 L10,5 L0,10 z', fill:c })); defs.appendChild(mk);
     });
     relWire.appendChild(defs);
-    rels.forEach(function (r) {
-      var g = relGeom(r); if (!g) return;
-      var p = relPath(g), isSel = selRel === r.id, c = relColor(r);
-      if (isSel) relWire.appendChild(svgEl('path', { d:p.d, 'class':'rel-halo' }));
-      var main = svgEl('path', { d:p.d, 'class':'rel-path', stroke:c, 'stroke-width':isSel ? 3 : (r.width || 2),
+    rels.forEach(function (r, idx) {
+      var a = nodeById.get(r.from), b = nodeById.get(r.to);
+      if (!a || !b || !elMap.has(a) || !elMap.has(b)) return;
+      var c = relColor(r), isSel = selRel === r.id;
+      var rt = routeRel(a, b, idx, OFF, OFF);
+      if (isSel) relWire.appendChild(svgEl('path', { d:rt.d, 'class':'rel-halo' }));
+      var main = svgEl('path', { d:rt.d, 'class':'rel-path', stroke:c, 'stroke-width':isSel ? 3 : (r.width || 2),
         'marker-end':'url(#rarw-' + c.replace(/[^a-z0-9]/gi, '') + ')' });
       if (r.dash) main.setAttribute('stroke-dasharray', '6 4');
       relWire.appendChild(main);
-      var hit = svgEl('path', { d:p.d, 'class':'rel-hit' }); hit.dataset.rel = r.id; relWire.appendChild(hit);
+      var hit = svgEl('path', { d:rt.d, 'class':'rel-hit' }); hit.dataset.rel = r.id; relWire.appendChild(hit);
       if (r.label) {
-        var t = svgEl('text', { x:p.mx, y:p.my - 6, 'text-anchor':'middle', 'class':'rel-label', fill:c });
+        var tw = labelWidth(r.label);
+        relWire.appendChild(svgEl('rect', { x:rt.mx - tw / 2, y:rt.my - 12, width:tw, height:24, rx:7,
+          'class':'rel-label-bg', fill:T('node'), stroke:T('nodeBd'), 'stroke-width':'1' }));
+        var t = svgEl('text', { x:rt.mx, y:rt.my + 4, 'text-anchor':'middle', 'class':'rel-label',
+          fill:T('relText'), stroke:T('node') });
         t.textContent = r.label; relWire.appendChild(t);
       }
-      [[g.x1, g.y1], [g.x2, g.y2]].forEach(function (pt) {
-        var d = svgEl('circle', { cx:pt[0], cy:pt[1], r:isSel ? 5 : 3.5, fill:c, stroke:'#fff', 'stroke-width':'1.2', 'class':'rel-dot' });
-        d.dataset.rel = r.id; relWire.appendChild(d);
-        if (isSel) relWire.appendChild(svgEl('circle', { cx:pt[0], cy:pt[1], r:9, fill:'none', stroke:c, 'stroke-width':'1.5', 'pointer-events':'none' }));
+      [rt.p1, rt.p2].forEach(function (pt) {
+        var dot = svgEl('circle', { cx:pt.x, cy:pt.y, r:isSel ? 5 : 3.5, fill:c, stroke:'#fff', 'stroke-width':'1.2', 'class':'rel-dot' });
+        dot.dataset.rel = r.id; relWire.appendChild(dot);
+        if (isSel) relWire.appendChild(svgEl('circle', { cx:pt.x, cy:pt.y, r:9, fill:'none', stroke:c, 'stroke-width':'1.5', 'pointer-events':'none' }));
       });
     });
     if (relMode && relFrom && relPreview) {
       var a = relFrom && relFrom.id ? relFrom : nodeById.get(relFrom);
       if (a && elMap.has(a)) {
-        var x1 = a.x + a._w / 2 + OFF, y1 = a.y + a._h / 2 + OFF, x2 = relPreview.x + OFF, y2 = relPreview.y + OFF;
-        var mx = (x1 + x2) / 2, my = (y1 + y2) / 2 - Math.abs(x1 - x2) * 0.14;
-        relWire.appendChild(svgEl('path', { d:'M' + x1 + ' ' + y1 + ' Q' + mx + ' ' + my + ' ' + x2 + ' ' + y2,
+        var fake = { x:relPreview.x, y:relPreview.y, _w:1, _h:1 };
+        var A = relAnchors(a, fake);
+        var x1 = A.p1.x + OFF, y1 = A.p1.y + OFF, x2 = relPreview.x + OFF, y2 = relPreview.y + OFF;
+        var mm = (x1 + x2) / 2;
+        relWire.appendChild(svgEl('path', { d:'M' + x1 + ' ' + y1 + ' C' + mm + ' ' + y1 + ' ' + mm + ' ' + y2 + ' ' + x2 + ' ' + y2,
           'class':'rel-preview', stroke:T('rel') }));
       }
     }
@@ -1167,7 +1285,7 @@
     pushUndo();
     var r = { id:uid(), from:from.id, to:to.id, label:'', color:'', dash:true, width:2 };
     rels.push(r); selRel = r.id; persist(); render();
-    toast('连线已建立，可补文案（Esc 跳过）');
+    toast('连线已建立，可补文案（点 × 或 Esc 关闭）');
     openInlineEditor(null, { title:'连线文案（可留空）', value:'', placeholder:'例如：引用 / 依赖 / 数据来源',
       onOK:function (v) { pushUndo(); r.label = v.trim(); persist(); render(); } });
   }
@@ -1663,13 +1781,19 @@
         walk(k);
       });
     })(data);
-    rels.forEach(function (r) {
+    rels.forEach(function (r, idx) {
       var a = nodeById.get(r.from), bb = nodeById.get(r.to);
       if (!a || !bb || !elMap.has(a) || !elMap.has(bb)) return;
-      var x1 = a.x + a._w / 2 + ox, y1 = a.y + a._h / 2 + oy, x2 = bb.x + bb._w / 2 + ox, y2 = bb.y + bb._h / 2 + oy;
-      var mx = (x1 + x2) / 2, my = (y1 + y2) / 2 - Math.abs(x1 - x2) * 0.14, c = r.color || th.rel;
-      s.push('<path d="M' + x1 + ' ' + y1 + ' Q' + mx + ' ' + my + ' ' + x2 + ' ' + y2 + '" fill="none" stroke="' + c + '" stroke-width="' + (r.width || 2) + '"' + (r.dash ? ' stroke-dasharray="6 4"' : '') + ' marker-end="url(#arw-' + c.replace(/[^a-z0-9]/gi, '') + ')"/>');
-      if (r.label) s.push('<text x="' + mx + '" y="' + (my - 6) + '" text-anchor="middle" font-size="12" fill="' + c + '">' + esc(r.label) + '</text>');
+      var rt = routeRel(a, bb, idx, ox, oy), c = r.color || th.rel;
+      s.push('<path d="' + rt.d + '" fill="none" stroke="' + c + '" stroke-width="' + (r.width || 2) + '"' + (r.dash ? ' stroke-dasharray="6 4"' : '') + ' marker-end="url(#arw-' + c.replace(/[^a-z0-9]/gi, '') + ')"/>');
+      if (r.label) {
+        var tw = labelWidth(r.label);
+        s.push('<rect x="' + (rt.mx - tw / 2) + '" y="' + (rt.my - 12) + '" width="' + tw + '" height="24" rx="7" fill="' + th.node + '" stroke="' + th.nodeBd + '" stroke-width="1"/>');
+        s.push('<text x="' + rt.mx + '" y="' + (rt.my + 4) + '" text-anchor="middle" font-size="12" font-weight="600" fill="' + th.relText + '" stroke="' + th.node + '" stroke-width="3" paint-order="stroke">' + esc(r.label) + '</text>');
+      }
+      [rt.p1, rt.p2].forEach(function (pt) {
+        s.push('<circle cx="' + pt.x + '" cy="' + pt.y + '" r="3.5" fill="' + c + '" stroke="#fff" stroke-width="1.2"/>');
+      });
     });
     // 节点
     elMap.forEach(function (v, n) {
@@ -1903,10 +2027,8 @@
     relPreview = { x:(e.clientX - r.left - tx) / scale, y:(e.clientY - r.top - ty) / scale };
     drawRels();
   });
-  document.addEventListener('mousedown', function (e) {
-    if (paletteEl.classList.contains('open') && !paletteEl.contains(e.target) && !(e.target.closest && e.target.closest('.swatch'))) closePalette();
-    if (inlineEl.classList.contains('open') && !inlineEl.contains(e.target) && !(e.target.closest && e.target.closest('.swatch'))) closeInline();
-  });
+  /* v7: 取消「点击浮层外部自动关闭」。编辑弹窗与色板可共存，只由
+     确定 / 取消 / 右上角 × / Esc 显式关闭；选色后色板自动收起但保留编辑弹窗。 */
 
   // 右键
   document.addEventListener('contextmenu', function (e) {
