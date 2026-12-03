@@ -1126,6 +1126,25 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         cands.push({ cost:routeCost(pts, obs), bias:3 + k, pts:pts, mid:{ x:cx, y:midY } });
       });
     }
+    /* v13: 局部绕行候选——只绕开直连真正穿过的卡片，避免"绕整个画布"反而穿更多 */
+    var dsp = samplePath(directPts);
+    var hitObs = obs.filter(function (o) {
+      for (var q = 0; q < dsp.length; q++) {
+        var p = dsp[q];
+        if (p.x > o.x - 8 && p.x < o.x + o.w + 8 && p.y > o.y - 8 && p.y < o.y + o.h + 8) return true;
+      }
+      return false;
+    }).slice(0, 5);
+    hitObs.forEach(function (o, oi) {
+      var gap = 14;
+      [[o.y - gap, 'y'], [o.y + o.h + gap, 'y'], [o.x - gap, 'x'], [o.x + o.w + gap, 'x']].forEach(function (ch, ci) {
+        var pts = ch[1] === 'y'
+          ? [A.p1, A.s1, { x:A.s1.x, y:ch[0] }, { x:A.s2.x, y:ch[0] }, A.s2, A.p2]
+          : [A.p1, A.s1, { x:ch[0], y:A.s1.y }, { x:ch[0], y:A.s2.y }, A.s2, A.p2];
+        cands.push({ cost:routeCost(pts, obs), bias:6 + oi * 4 + ci, pts:pts,
+          mid:{ x:(A.s1.x + A.s2.x) / 2, y:ch[1] === 'y' ? ch[0] : (A.s1.y + A.s2.y) / 2 } });
+      });
+    });
     var score = function (c) { return c.cost.hit * 100000 + c.cost.len + c.bias * 400; };
     var best = cands[0];
     cands.forEach(function (c) { if (score(c) < score(best)) best = c; });
@@ -1255,7 +1274,6 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 
     drawRels();
   }
-
   /* ================= v12: 力导向立体星图（球体 + 悬浮标签 + 实时仿真 + 拖拽 + 相机缓动聚焦） ================= */
   var TH_SCALE = 0.02;
   var thScene = null, thCamera = null, thRenderer = null, thRoot = null, thReady = false;
