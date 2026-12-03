@@ -325,7 +325,7 @@
     <svg id="relwire"></svg>
   </div>
   <canvas id="gl"></canvas>
-  <div id="glHint">拖节点重排 · 拖空白旋转 · 单击选中 · 双击聚焦 · 双击空白返回 · 右键回2D</div>
+  <div id="glHint">拖节点重排 · 拖空白旋转（Shift+拖平移） · 单击选中 · 双击聚焦 · 双击空白返回 · 右键回2D</div>
 </div>
 
 <aside id="panel">
@@ -1643,7 +1643,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       thRay.setFromCamera(thMouse, thCamera);
       var hits = thRay.intersectObjects(thPickMeshes, false);
       var hn = hits.length ? hits[0].object.userData.node : null;
-      if (hn && !e.shiftKey && opt.tool !== 'hand') {
+      if (hn && !e.shiftKey) {
         thTween = null;
         var p = hn._fp; thDragNode = hn; p.fixed = true;
         var normal = new THREE.Vector3(); thCamera.getWorldDirection(normal);
@@ -1655,7 +1655,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         cv.style.cursor = 'grabbing'; return;
       }
       thDrag = { x:e.clientX, y:e.clientY, rx:thCam.rx, ry:thCam.ry, tx:thCam.tx, ty:thCam.ty,
-        pan:e.shiftKey || opt.tool === 'hand' };
+        pan:e.shiftKey };
     });
     window.addEventListener('mousemove', function (e) {
       if (thDragNode) {
@@ -1793,6 +1793,10 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     closeMenu(); inlineEl.classList.remove('open'); paletteEl.classList.remove('open');
     rotating = false; rstart = null; _pcDirty = true;
     if (opt.view === '3d') {
+      if (opt.tool === 'hand') {
+        opt.tool = 'select'; document.body.dataset.tool = 'select';
+        $('toolSeg').querySelectorAll('button').forEach(function (b) { b.classList.toggle('on', b.dataset.tool === 'select'); });
+      }
       thInit(); thBuild(); thResize();
       if (opt.cam && typeof opt.cam.dist === 'number') thUpdateCamera(); else thFit();
     } else if (prev === '3d') {
@@ -1801,7 +1805,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     positionNodes(); drawWires(); drawMini(); updateStatus(); applyT();
     persist();
     if (!quiet) toast(opt.view === '3d'
-      ? '立体星图：拖节点重排 · 拖空白旋转 · 单击选中 · 双击聚焦 · 右键回 2D'
+      ? '立体星图：拖节点重排 · 拖空白旋转（Shift 平移） · 单击选中 · 双击聚焦 · 右键回 2D'
       : '2D 平面视图');
   }
   function syncViewUI() {
