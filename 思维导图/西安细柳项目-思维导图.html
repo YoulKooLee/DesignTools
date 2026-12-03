@@ -1099,6 +1099,36 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     }
     return { hit:hit, len:len };
   }
+  /* v13: 关系线之间的交叉惩罚（穿框仍是最高优先级） */
+  var _relDrawn = [];
+  function relSegCross(a, b, c, d) {
+    function cr(p, q, r) { return (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x); }
+    var c1 = cr(a,b,c), c2 = cr(a,b,d), c3 = cr(c,d,a), c4 = cr(c,d,b);
+    return ((c1>0&&c2<0)||(c1<0&&c2>0)) && ((c3>0&&c4<0)||(c3<0&&c4>0));
+  }
+  function relCrossCost(pts) {
+    if (!_relDrawn.length || !pts || !pts.length) return 0;
+    var sp = samplePath(pts), n = 0;
+    for (var i = 0; i < sp.length - 1; i++) {
+      var a = sp[i], b = sp[i + 1];
+      for (var j = 0; j < _relDrawn.length; j++) {
+        var arr = _relDrawn[j];
+        if (Math.max(a.x,b.x) < arr._minX-6 || Math.min(a.x,b.x) > arr._maxX+6 ||
+            Math.max(a.y,b.y) < arr._minY-6 || Math.min(a.y,b.y) > arr._maxY+6) continue;
+        for (var q = 0; q < arr.length - 1; q++) if (relSegCross(a,b,arr[q],arr[q+1])) { n++; break; }
+      }
+    }
+    return n;
+  }
+  function relTrack(pts) {
+    var sp = samplePath(pts || []); if (!sp.length) return;
+    sp._minX = Math.min.apply(null, sp.map(function(p){return p.x;}));
+    sp._maxX = Math.max.apply(null, sp.map(function(p){return p.x;}));
+    sp._minY = Math.min.apply(null, sp.map(function(p){return p.y;}));
+    sp._maxY = Math.max.apply(null, sp.map(function(p){return p.y;}));
+    _relDrawn.push(sp);
+  }
+
   /* 候选：直连柔和曲线 / 上绕 / 下绕 / 左绕 / 右绕；按「穿障点数 → 长度 → 直连优先」评分 */
   function routeRel(a, b, seed, offX, offY) {
     var A = relAnchors(a, b), obs = relObstacles(a, b);
@@ -1110,7 +1140,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       ' L' + (A.s1.x + offX) + ' ' + (A.s1.y + offY) +
       ' C' + (midX + offX) + ' ' + (A.s1.y + offY) + ' ' + (midX + offX) + ' ' + (A.s2.y + offY) + ' ' + (A.s2.x + offX) + ' ' + (A.s2.y + offY) +
       ' L' + (A.p2.x + offX) + ' ' + (A.p2.y + offY);
-    cands.push({ cost:routeCost(directPts, obs), bias:0, d:directD, mid:{ x:midX, y:midY } });
+    cands.push({ cost:routeCost(directPts, obs), bias:0, d:directD, pts:directPts, mid:{ x:midX, y:midY } });
     var minTop = 1e9, maxBot = -1e9, minLeft = 1e9, maxRight = -1e9;
     obs.forEach(function (o) {
       minTop = Math.min(minTop, o.y); maxBot = Math.max(maxBot, o.y + o.h);
@@ -1145,17 +1175,18 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
           mid:{ x:(A.s1.x + A.s2.x) / 2, y:ch[1] === 'y' ? ch[0] : (A.s1.y + A.s2.y) / 2 } });
       });
     });
-    var score = function (c) { return c.cost.hit * 100000 + c.cost.len + c.bias * 400; };
+    var score = function (c) { return c.cost.hit * 100000 + relCrossCost(c.pts) * 300 + c.cost.len + c.bias * 400; };
     var best = cands[0];
     cands.forEach(function (c) { if (score(c) < score(best)) best = c; });
     var d = best.pts ? smoothPath(best.pts, 18, offX, offY) : best.d;
     return { d:d, mx:best.mid.x + offX, my:best.mid.y + offY,
       p1:{ x:A.p1.x + offX, y:A.p1.y + offY }, p2:{ x:A.p2.x + offX, y:A.p2.y + offY },
-      hits:best.cost.hit };
+      hits:best.cost.hit, pts:best.pts };
   }
   function labelWidth(label) { return Math.max(30, label.length * 12 + 18); }
   function drawRels() {
     relWire.innerHTML = '';
+    _relDrawn = [];
     var defs = svgEl('defs', {}), cols = {};
     rels.forEach(function (r) { cols[relColor(r)] = 1; });
     Object.keys(cols).forEach(function (c) {
@@ -1169,6 +1200,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       if (!a || !b || !elMap.has(a) || !elMap.has(b)) return;
       var c = relColor(r), isSel = selRel === r.id;
       var rt = routeRel(a, b, idx, OFF, OFF);
+      relTrack(rt.pts);
       if (isSel) relWire.appendChild(svgEl('path', { d:rt.d, 'class':'rel-halo' }));
       var main = svgEl('path', { d:rt.d, 'class':'rel-path', stroke:c, 'stroke-width':isSel ? 3 : (r.width || 2),
         'marker-end':'url(#rarw-' + c.replace(/[^a-z0-9]/gi, '') + ')' });
