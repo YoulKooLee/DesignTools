@@ -1,0 +1,73 @@
+/* PageEditor 全站公共 token + 重置（对齐 lite-site：assets/common/css/global.css） */
+/* 页级差异覆写见 assets/css/index.css 与 assets/editor/css/editor.css 顶部：
+   介绍页 surface 更透（index.css）；工作台 surface 更实、light 滚动条微调、
+   --font-mono / --code-*、margin 重置（editor.css）。 */
+
+:root {
+  color-scheme: light;
+  --brand-primary: #6BC2C1;
+  --brand-primary-rgb: 107, 194, 193;
+  --brand-primary-muted: rgba(107, 194, 193, 0.12);
+  --brand-primary-strong: #4FA8A7;
+  --text-primary: rgba(0, 0, 0, 0.95);
+  --text-body: #1a1a1a;
+  --text-secondary: #615d59;
+  --text-muted: #75706b;
+  --text-on-primary: #FFFFFF;
+  --bg-page: #f4faf9;
+  --border-subtle: rgba(0, 0, 0, 0.07);
+  --border-default: rgba(0, 0, 0, 0.13);
+  --shadow-card: 0 4px 12px rgba(0, 0, 0, 0.03), 0 14px 36px rgba(0, 0, 0, 0.07);
+  --shadow-dropdown: 0 8px 32px rgba(0, 0, 0, 0.12);
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 6px;
+  --radius-xl: 8px;
+  --radius-card: 16px;
+  --radius-pill: 999px;
+  --font-display: "Plus Jakarta Sans", "Inter", system-ui, sans-serif;
+  --font-sans: "Inter", "PingFang SC", "Microsoft YaHei", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --scrollbar-size: 8px;
+  --scrollbar-track: transparent;
+  --scrollbar-thumb: rgba(0, 0, 0, 0.18);
+  --scrollbar-thumb-hover: rgba(0, 0, 0, 0.28);
+  --scrollbar-thumb-active: rgba(0, 0, 0, 0.36);
+}
+
+[data-theme="dark"] {
+  --text-primary: rgba(255, 255, 255, 0.92);
+  --text-body: #e5e5e5;
+  --text-secondary: #b0aaa4;
+  --text-muted: #9a948e;
+  --bg-page: #0d0d0d;
+  --border-subtle: rgba(255, 255, 255, 0.10);
+  --border-default: rgba(255, 255, 255, 0.15);
+  --shadow-card: 0 20px 60px rgba(0, 0, 0, 0.45);
+  --shadow-dropdown: 0 8px 32px rgba(0, 0, 0, 0.55);
+  --scrollbar-thumb: rgba(255, 255, 255, 0.14);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.26);
+  --scrollbar-thumb-active: rgba(255, 255, 255, 0.34);
+  color-scheme: dark;
+}
+
+/* 重置：仅两页都有的部分；全局 margin/padding 重置留在 editor.css 页级
+   （介绍页依赖 UA 默认间距，全局清零会塌排版） */
+* {
+  box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+*::-webkit-scrollbar { width: var(--scrollbar-size); height: var(--scrollbar-size); }
+*::-webkit-scrollbar-track { background: var(--scrollbar-track); }
+*::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+*::-webkit-scrollbar-thumb:hover { background-color: var(--scrollbar-thumb-hover); }
+*::-webkit-scrollbar-thumb:active { background-color: var(--scrollbar-thumb-active); }
+
+html, body { margin: 0; padding: 0; min-height: 100%; }
+html[data-theme="dark"] { color-scheme: dark; }
+::selection { background: var(--brand-primary); color: #fff; }

@@ -1,0 +1,204 @@
+/* PageEditor 反馈控件（工作台确认弹窗，供 editor.html 与 status.html 共用）
+   形态对齐 vibedesign/lite/components.html 的 wa-modal--confirm 确认框：
+   无标题栏、无分隔线、右上角浮动关闭、裸描边图标 + 粗标题 + 说明；
+   面板 400px / 14px 圆角 / 22px 内边距；按钮 36px / 8px 圆角。
+   依赖 token：global.css 全集（--brand-primary / --brand-primary-rgb / --text-* 等）。
+   弹窗开关由 scripts/editor.js（工作台）与 assets/js/status.js（演示）各自驱动。 */
+
+.vibe-dialog-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 400;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(15, 23, 42, 0.45);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 200ms ease, visibility 200ms ease;
+}
+.vibe-dialog-overlay[hidden] { display: none !important; }
+.vibe-dialog-overlay.is-open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+[data-theme="dark"] .vibe-dialog-overlay {
+  background: rgba(0, 0, 0, 0.62);
+}
+
+.vibe-dialog {
+  position: relative;
+  width: min(100%, 400px);
+  background: #fff;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  /* 发丝描边走 ring（参考页 wa 手法），避免边框占用布局 */
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--border-default) 70%, transparent),
+              0 18px 48px rgba(15, 16, 20, 0.14);
+  transform: translateY(6px) scale(0.99);
+  transition: transform 180ms ease;
+  font-family: var(--font-sans);
+  line-height: 1.4;
+}
+.vibe-dialog-overlay.is-open .vibe-dialog {
+  transform: translateY(0) scale(1);
+}
+[data-theme="dark"] .vibe-dialog {
+  background: #161616;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12), 0 18px 48px rgba(0, 0, 0, 0.45);
+}
+
+/* 无标题栏：关闭钮浮动右上角 */
+.vibe-dialog__close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  line-height: 1;
+  transition: background 160ms ease, color 160ms ease;
+}
+.vibe-dialog__close:hover {
+  background: rgba(0, 0, 0, 0.06);
+  color: var(--text-primary);
+}
+[data-theme="dark"] .vibe-dialog__close {
+  color: rgba(255, 255, 255, 0.45);
+}
+[data-theme="dark"] .vibe-dialog__close:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #f5f5f5;
+}
+.vibe-dialog__close svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
+.vibe-dialog__body {
+  padding: 26px 50px 0 22px;
+  background: transparent;
+}
+.vibe-dialog__message {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+/* 裸描边图标：无圆底 */
+.vibe-dialog__icon {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  height: auto;
+  margin-top: 1px;
+  border-radius: 0;
+  background: none;
+  font-size: 22px;
+  line-height: 1;
+  color: #ff7d00;
+}
+.vibe-dialog__icon--warn {
+  background: none;
+  color: #ff7d00;
+}
+.vibe-dialog__icon--info {
+  background: none;
+  color: var(--brand-primary);
+}
+.vibe-dialog__icon svg {
+  display: block;
+  width: 22px;
+  height: 22px;
+}
+.vibe-dialog__copy { min-width: 0; }
+.vibe-dialog__heading {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+}
+.vibe-dialog__desc {
+  margin: 7px 0 0;
+  font-size: 13.5px;
+  font-weight: 400;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+.vibe-dialog__desc[hidden] { display: none !important; }
+
+/* 页脚：无分隔线，仅上间距 */
+.vibe-dialog__footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
+  padding: 0 22px 18px;
+  border-top: 0;
+  background: transparent;
+}
+
+/* 按钮：wa 形态 36px / 8px 圆角 / 13px；主色保持品牌色。
+   微交互对齐参考页 wa-btn：hover 变色（不抬升）、active 80ms 快缩 + 150ms 弹回。 */
+.vibe-dialog__footer .btn {
+  min-height: 36px;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: none;
+  transition: background-color 150ms ease, border-color 150ms ease,
+              color 150ms ease, box-shadow 150ms ease, transform 150ms ease;
+}
+.vibe-dialog__footer .btn:active:not(:disabled) {
+  transition-duration: 80ms;
+  transform: scale(0.95);
+}
+.vibe-dialog__footer .btn-primary {
+  background: var(--brand-primary);
+  border-color: var(--brand-primary);
+  color: var(--text-on-primary);
+  box-shadow: 0 6px 16px rgba(var(--brand-primary-rgb), 0.26);
+}
+.vibe-dialog__footer .btn-primary:hover:not(:disabled) {
+  background: var(--brand-primary-strong);
+  border-color: var(--brand-primary-strong);
+}
+.vibe-dialog__footer .btn-primary:active:not(:disabled) {
+  box-shadow: none;
+}
+/* 次钮：描边形态（wa-btn--outline） */
+.vibe-dialog__footer .btn-secondary {
+  background: transparent;
+  border-color: var(--brand-primary);
+  color: var(--brand-primary);
+}
+.vibe-dialog__footer .btn-secondary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--brand-primary) 14%, transparent);
+  border-color: var(--brand-primary);
+  color: var(--brand-primary);
+}
+
+body.dialog-open { overflow: hidden; }

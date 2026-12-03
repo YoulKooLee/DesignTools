@@ -1,0 +1,780 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PageEditor Demo</title>
+<meta name="description" content="PageEditor 帮你把 AI 生成的静态 HTML 修到能发：点选元素调文字与样式，导出干净 HTML；也可截取选中元素为 PNG。本地纯前端，无需安装。">
+<meta name="keywords" content="PageEditor,HTML编辑器,AI生成HTML,可视化精修,静态页面,导出HTML,截取PNG">
+<meta name="author" content="VibePM">
+<meta name="theme-color" content="#6BC2C1">
+<meta property="og:type" content="website">
+<meta property="og:title" content="PageEditor Demo">
+<meta property="og:description" content="粘贴或上传 AI 生成的页面，点选即改文字、颜色与版面，导出干净可用的 HTML。">
+<link rel="icon" href="assets/images/logo.svg" type="image/svg+xml">
+
+<style>
+  :root {
+    --brand-primary: #6BC2C1;
+    --brand-primary-rgb: 107, 194, 193;
+    --brand-primary-muted: rgba(107, 194, 193, 0.12);
+    --brand-primary-strong: #4FA8A7;
+    --text-primary: rgba(0, 0, 0, 0.95);
+    --text-body: #1a1a1a;
+    --text-secondary: #615d59;
+    --text-muted: #75706b;
+    --text-on-primary: #FFFFFF;
+    --surface-base: rgba(255, 255, 255, 0.72);
+    --surface-soft: rgba(246, 245, 244, 0.9);
+    --bg-page: #FFFFFF;
+    --border-subtle: rgba(0, 0, 0, 0.07);
+    --border-default: rgba(0, 0, 0, 0.13);
+    --shadow-card: 0 4px 12px rgba(0, 0, 0, 0.03), 0 14px 36px rgba(0, 0, 0, 0.07);
+    --radius-md: 6px;
+    --radius-card: 16px;
+    --radius-pill: 999px;
+    --font-display: system-ui, sans-serif;
+    --font-sans:"PingFang SC", "Microsoft YaHei", "Helvetica Neue", Helvetica, Arial, sans-serif;
+    --page-pad: clamp(20px, 4vw, 40px);
+    --content: 1160px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html { scroll-behavior: smooth; }
+
+  body {
+    font-family: var(--font-sans);
+    color: var(--text-primary);
+    line-height: 1.65;
+    background:
+      radial-gradient(ellipse 70% 55% at 78% 8%, rgba(107, 194, 193, 0.34), transparent 58%),
+      radial-gradient(ellipse 55% 45% at 12% 18%, rgba(107, 194, 193, 0.18), transparent 52%),
+      radial-gradient(ellipse 50% 40% at 90% 70%, rgba(255, 186, 150, 0.14), transparent 55%),
+      radial-gradient(ellipse 50% 40% at 50% 100%, rgba(107, 194, 193, 0.10), transparent 60%),
+      linear-gradient(180deg, #f3faf9 0%, #ffffff 42%, #ffffff 100%);
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+    position: relative;
+  }
+
+  body::before,
+  body::after {
+    content: "";
+    position: fixed;
+    width: 48vw;
+    height: 48vw;
+    max-width: 620px;
+    max-height: 620px;
+    border-radius: 50%;
+    filter: blur(48px);
+    pointer-events: none;
+    z-index: 0;
+  }
+  body::before {
+    top: -16vw;
+    right: -12vw;
+    width: min(520px, 48vw);
+    height: min(520px, 48vw);
+    background: rgba(255, 186, 150, 0.22);
+    filter: blur(8px);
+  }
+  body::after {
+    top: 8vw;
+    left: -14vw;
+    bottom: auto;
+    width: min(420px, 42vw);
+    height: min(420px, 42vw);
+    background: rgba(107, 194, 193, 0.26);
+    filter: blur(8px);
+  }
+
+  ::selection { background: var(--brand-primary); color: #fff; }
+
+  .wrap {
+    position: relative;
+    z-index: 1;
+    width: min(var(--content), calc(100% - var(--page-pad) * 2));
+    margin-inline: auto;
+  }
+
+  .section {
+    position: relative;
+    z-index: 1;
+    padding-block: clamp(56px, 8vw, 96px);
+  }
+
+  .section--soft {
+    background: transparent;
+  }
+
+    .eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 12px 0 10px;
+    margin-bottom: 14px;
+    border-radius: var(--radius-pill);
+    border: 1px solid rgba(107, 194, 193, 0.28);
+    background: rgba(107, 194, 193, 0.10);
+    color: var(--text-primary);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+  }
+
+  .eyebrow__emoji {
+    font-size: 13px;
+    line-height: 1;
+    font-weight: 400;
+    letter-spacing: 0;
+  }
+
+  h1, h2, h3 { font-family: var(--font-display); color: var(--text-primary); }
+
+  h2 {
+    font-size: clamp(28px, 4vw, 40px);
+    margin: 0 0 14px;
+    line-height: 1.25;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+  }
+
+  h3 {
+    font-size: 1.125rem;
+    margin: 0 0 10px;
+    line-height: 1.35;
+    font-weight: 700;
+  }
+
+  p {
+    margin: 0 0 14px;
+    font-size: 15px;
+    color: var(--text-body);
+    line-height: 1.65;
+  }
+  p:last-child { margin-bottom: 0; }
+
+  .section-lead {
+    max-width: 36em;
+    color: var(--text-secondary);
+    margin: 0;
+    font-size: 15px;
+  }
+
+  .accent { color: var(--brand-primary); }
+  strong { color: var(--text-primary); font-weight: 650; }
+
+  code {
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 0.88em;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: rgba(107, 194, 193, 0.1);
+    color: var(--brand-primary-strong);
+    border: 1px solid rgba(107, 194, 193, 0.22);
+  }
+
+  
+  .section--usage {
+    padding-block: clamp(40px, 6vw, 72px);
+  }
+
+  .callout--panel {
+    margin-top: 0;
+    width: 100%;
+  }
+
+  .callout {
+    margin-top: 0;
+  }
+
+  .callout {
+    margin-top: 40px;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 16px 18px 16px 16px;
+    text-align: left;
+    border-radius: 14px;
+    border: 1px solid rgba(107, 194, 193, 0.28);
+    background:
+      linear-gradient(135deg, rgba(107, 194, 193, 0.16), rgba(107, 194, 193, 0.06));
+    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.65) inset;
+    overflow: hidden;
+  }
+
+  .callout__title {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+    font-family: var(--font-display);
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--text-primary);
+    letter-spacing: 0.01em;
+  }
+
+  .callout__emoji {
+    flex-shrink: 0;
+    margin-top: 1px;
+    font-size: 16px;
+    line-height: 1.5;
+    font-weight: 400;
+  }
+
+  .callout__body {
+    margin: 0;
+    flex: 1;
+    min-width: 0;
+    font-size: 14px;
+    line-height: 1.7;
+    color: var(--text-secondary);
+  }
+
+  .callout__body code {
+    display: inline;
+    box-sizing: border-box;
+    max-width: 100%;
+    margin: 0 2px;
+    padding: 2px 6px;
+    border-radius: 7px;
+    font-size: 12.5px;
+    font-weight: 500;
+    letter-spacing: 0.01em;
+    background: rgba(255, 255, 255, 0.55);
+    color: #2f6f6e;
+    border: 1px solid rgba(107, 194, 193, 0.38);
+    box-shadow:
+      0 1px 0 rgba(255, 255, 255, 0.9) inset,
+      0 1px 2px rgba(47, 111, 110, 0.06);
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  .callout__body code.callout__snippet {
+    display: block;
+    width: 100%;
+    margin: 8px 0;
+    padding: 10px 12px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-all;
+  }
+
+  .hero {
+    position: relative;
+    z-index: 1;
+    min-height: min(88vh, 760px);
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+    padding: clamp(88px, 12vw, 132px) var(--page-pad) clamp(72px, 10vw, 108px);
+    overflow: hidden;
+    background: transparent;
+  }
+
+  
+.hero__content {
+    position: relative;
+    z-index: 1;
+    max-width: 860px;
+    margin: 0 auto;
+    text-align: center;
+    animation: rise-in 0.7s ease-out both;
+  }
+
+  .hero__content .eyebrow {
+    margin-bottom: 18px;
+    border-color: rgba(107, 194, 193, 0.22);
+    background: rgba(107, 194, 193, 0.08);
+    color: var(--text-primary);
+    font-weight: 600;
+    letter-spacing: 0.06em;
+  }
+
+  .hero__content .eyebrow .brand-dot {
+    width: 18px;
+    height: 18px;
+    display: inline-block;
+    vertical-align: -3px;
+  }
+
+  .hero h1 {
+    font-size: clamp(42px, 6.4vw, 62px);
+    font-weight: 800;
+    line-height: 1.12;
+    letter-spacing: -0.03em;
+    margin: 0 0 22px;
+    color: var(--text-primary);
+  }
+
+  .hero h1 .accent-line {
+    display: block;
+    position: relative;
+    width: fit-content;
+    max-width: 100%;
+    margin: 0.08em auto 0;
+    padding-bottom: 0.42em;
+    color: transparent;
+    background: linear-gradient(105deg, #6BC2C1 0%, #5BB5B4 48%, #4FA8A7 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+  }
+
+  .hero h1 .accent-line__stroke {
+    position: absolute;
+    left: 1%;
+    right: auto;
+    bottom: 0.02em;
+    width: 86%;
+    height: 0.48em;
+    overflow: visible;
+    pointer-events: none;
+    transform: rotate(-1deg);
+    transform-origin: center;
+    color: #FFE566;
+    opacity: 0.92;
+  }
+
+  .hero h1 .accent-line__stroke path {
+    fill: currentColor;
+  }
+
+  .hero__lead {
+    font-size: clamp(15px, 1.9vw, 16px);
+    line-height: 1.75;
+    color: var(--text-secondary);
+    margin: 0 auto;
+    max-width: 50em;
+    text-align: center;
+    text-wrap: balance;
+  }
+
+  .hero__content .section-split {
+    display: grid;
+    grid-template-columns: minmax(220px, 0.9fr) minmax(0, 1.25fr);
+    gap: clamp(28px, 4vw, 56px) clamp(32px, 5vw, 64px);
+    align-items: start;
+  }
+
+  
+
+.section-split__intro .eyebrow { margin-bottom: 14px; }
+  .section-split__intro h2 { text-align: left; margin: 0 0 14px; }
+  .section-split__intro .section-lead { max-width: 28em; }
+
+    .section-head {
+    margin-bottom: clamp(28px, 4vw, 40px);
+    text-align: center;
+  }
+
+  .section-head .section-split__intro {
+    max-width: 40em;
+    margin-inline: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .section-head .section-split__intro h2 {
+    text-align: center;
+  }
+
+  .section-head .section-lead {
+    margin-top: 4px;
+    max-width: 36em;
+    text-align: center;
+  }
+
+.feature-grid {
+    list-style: none;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 18px;
+  }
+
+  .feature-card {
+    margin: 0;
+    padding: 24px 22px 22px;
+    background: var(--surface-base);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-card);
+    backdrop-filter: blur(14px);
+    box-shadow: var(--shadow-card);
+    position: relative;
+    overflow: hidden;
+    transition: border-color 0.15s ease;
+  }
+
+  .feature-card::before {
+    content: "";
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 3px;
+    background: var(--brand-primary);
+    opacity: 0.92;
+    pointer-events: none;
+  }
+
+  .feature-card:hover {
+    border-color: color-mix(in srgb, var(--brand-primary) 35%, var(--border-default));
+  }
+
+  .feature-card__index {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    margin-bottom: 14px;
+    border-radius: 6px;
+    background: var(--brand-primary);
+    color: var(--text-on-primary);
+    font-family: var(--font-display);
+    font-size: 13px;
+    font-weight: 700;
+  }
+
+  .feature-card p {
+    font-size: 14px;
+    color: var(--text-secondary);
+    margin: 0;
+  }
+
+  .shortcut-grid {
+    list-style: none;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px 16px;
+  }
+
+  .shortcut-grid li {
+    display: grid;
+    grid-template-columns: minmax(108px, auto) 1fr;
+    align-items: center;
+    gap: 14px;
+    padding: 14px 16px;
+    background: var(--surface-base);
+    border: 1px solid var(--border-subtle);
+    border-radius: 12px;
+    backdrop-filter: blur(10px);
+    box-shadow: var(--shadow-card);
+    font-size: 14px;
+    color: var(--text-body);
+  }
+
+  kbd {
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 12px;
+    font-weight: 500;
+    padding: 5px 9px;
+    border-radius: 6px;
+    background: rgba(107, 194, 193, 0.1);
+    border: 1px solid rgba(107, 194, 193, 0.22);
+    color: var(--text-primary);
+    text-align: center;
+    white-space: nowrap;
+  }
+.scene-grid {
+    list-style: none;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+  }
+
+  .scene-grid li {
+    padding: 22px 22px 24px;
+    background: var(--surface-base);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-card);
+    backdrop-filter: blur(12px);
+    box-shadow: var(--shadow-card);
+    position: relative;
+    overflow: hidden;
+  }
+
+  .scene-grid li::before {
+    content: "";
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 3px;
+    background: var(--brand-primary);
+  }
+
+  .scene-grid h3 {
+    margin: 0 0 8px;
+    font-size: 1.125rem;
+    font-weight: 700;
+    line-height: 1.35;
+    color: var(--text-primary);
+  }
+
+  .scene-grid p {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.55;
+    color: var(--text-secondary);
+  }
+
+  .cta {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 28px 40px;
+    padding: clamp(28px, 4vw, 36px) clamp(28px, 4vw, 40px);
+    border-radius: var(--radius-card);
+    border: 1px solid rgba(107, 194, 193, 0.28);
+    background:
+      radial-gradient(ellipse 70% 120% at 100% 50%, rgba(107, 194, 193, 0.28), transparent 55%),
+      #1a2e2e;
+    color: #fff;
+    box-shadow: var(--shadow-card);
+  }
+
+  .cta .eyebrow {
+    background: rgba(107, 194, 193, 0.16);
+    border-color: rgba(107, 194, 193, 0.35);
+    color: #dff6f5;
+    margin-bottom: 10px;
+  }
+
+  .cta h2 {
+    color: #fff;
+    font-size: clamp(22px, 2.8vw, 28px);
+    margin-bottom: 8px;
+  }
+
+  .cta p {
+    color: rgba(255, 255, 255, 0.72);
+    margin: 0;
+    max-width: 34em;
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 44px;
+    padding: 0 22px;
+    border-radius: 8px;
+    background: var(--brand-primary);
+    border: 1px solid var(--brand-primary);
+    color: var(--text-on-primary);
+    text-decoration: none;
+    font-family: var(--font-display);
+    font-size: 15px;
+    font-weight: 650;
+    white-space: nowrap;
+    transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+  }
+
+  .btn:hover {
+    background: var(--brand-primary-strong);
+    border-color: var(--brand-primary-strong);
+  }
+
+  .btn:active { transform: scale(0.98); }
+
+  .footer {
+    position: relative;
+    z-index: 1;
+    text-align: center;
+    padding: 8px var(--page-pad) 48px;
+    color: var(--text-muted);
+    font-size: 13px;
+  }
+
+  @keyframes rise-in {
+    from { opacity: 0; transform: translateY(18px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  @keyframes fade-up {
+    from { opacity: 0; transform: translateY(12px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation: none !important;
+      transition: none !important;
+    }
+  }
+
+  @media (max-width: 860px) {
+    .section-split,
+    .feature-grid,
+    .shortcut-grid,
+    .scene-grid,
+    .cta {
+      grid-template-columns: 1fr;
+    }
+
+    .hero {
+      min-height: auto;
+      justify-content: flex-end;
+      text-align: left;
+      align-items: flex-end;
+    }
+
+    
+@media (max-width: 520px) {
+    .shortcut-grid li {
+      grid-template-columns: 1fr;
+      gap: 8px;
+    }
+  }
+</style>
+</head>
+
+<body>
+<section class="hero">
+  <div class="wrap hero__content">
+    <span class="eyebrow"><img class="brand-dot" src="assets/images/logo.svg" alt="" width="18" height="18"> PageEditor</span>
+    <h1>像修图一样精修页面<span class="accent-line">专用于修改静态HTML<svg class="accent-line__stroke" viewBox="0 0 240 18" preserveAspectRatio="none" aria-hidden="true"><path d="M3 9.5C22 4.8 52 2.6 84 3.4c34 .9 66 5.2 100 5.8 26 .5 52-1.8 78-4.2 6.4-.6 12.2-.8 16.8.4 1.6.4 1.8 2.6.2 3.2-10 3.6-24 4.8-38 5.4-36 1.4-72 .2-107-1.6C99 10.8 66 7.2 34 8.6 20 9.2 9.5 11.2 4.2 12.2 2.2 12.6 1.4 10.6 3 9.5Z"></path></svg></span></h1>
+    <p class="hero__lead">只需粘贴或导入 AI 生成的静态页面，点选元素即可调字号、颜色、间距与圆角，导出干净 HTML；也可截取选中元素为 PNG。本地运行，无需安装——让 AI 写页面结构，你负责打磨细节。</p>
+  </div>
+</section>
+
+
+
+<section class="section section--soft">
+  <div class="wrap">
+    <div class="section-head">
+      <div class="section-split__intro">
+        <span class="eyebrow"><span class="eyebrow__emoji" aria-hidden="true">✨</span>能力</span>
+        <h2>核心能力</h2>
+        <p class="section-lead">点选元素、滑块调参，不用写 CSS，改完直接导出干净 html 页面。</p>
+      </div>
+    </div>
+    <ul class="feature-grid">
+      <li class="feature-card">
+        <span class="feature-card__index" aria-hidden="true">01</span>
+        <h3>精修 HTML</h3>
+        <p>适用于精修 AI 生成的单页 HTML，在已有页面结构基础上，打磨视觉细节。</p>
+      </li>
+      <li class="feature-card">
+        <span class="feature-card__index" aria-hidden="true">02</span>
+        <h3>点选即改</h3>
+        <p>像修图一样点选页面元素，实时调字号、颜色、间距和圆角，所见即所得。</p>
+      </li>
+      <li class="feature-card">
+        <span class="feature-card__index" aria-hidden="true">03</span>
+        <h3>文字排版</h3>
+        <p>字号、行高、字间距、字重、对齐与文字颜色，全部可用滑块直接调节。</p>
+      </li>
+      <li class="feature-card">
+        <span class="feature-card__index" aria-hidden="true">04</span>
+        <h3>背景与留白</h3>
+        <p>背景色、透明度、内外边距直观可控，把留白和层次一次调顺。</p>
+      </li>
+      <li class="feature-card">
+        <span class="feature-card__index" aria-hidden="true">05</span>
+        <h3>尺寸与圆角</h3>
+        <p>宽度、高度、圆角半径实时预览，适合做最后一轮版面收口。</p>
+      </li>
+      <li class="feature-card">
+        <span class="feature-card__index" aria-hidden="true">06</span>
+        <h3>干净导出</h3>
+        <p>复制或下载时自动去掉编辑器痕迹；也可截取选中元素保存为 PNG。</p>
+      </li>
+    </ul>
+  </div>
+</section>
+
+<section class="section section--soft">
+  <div class="wrap">
+    <div class="section-head">
+      <div class="section-split__intro">
+        <span class="eyebrow"><span class="eyebrow__emoji" aria-hidden="true">🎯</span>场景</span>
+        <h2>适用场景</h2>
+        <p class="section-lead">AI 生成页面骨架后，用它完成交付前的视觉微调。</p>
+      </div>
+    </div>
+    <ul class="scene-grid">
+      <li>
+        <h3>生成页微调</h3>
+        <p>落地页、介绍页写好后，快速改字号、配色和留白</p>
+      </li>
+      <li>
+        <h3>文章排版</h3>
+        <p>发布前收紧标题层级、段落间距与强调色</p>
+      </li>
+      <li>
+        <h3>转 HTML</h3>
+        <p>转换后的幻灯片再调对齐、字号与卡片圆角</p>
+      </li>
+      <li>
+        <h3>快速打磨</h3>
+        <p>静态原型无需开工程，直接在浏览器里改到能演示</p>
+      </li>
+    </ul>
+  </div>
+</section>
+
+
+<section class="section section--usage" aria-label="脚本接入">
+  <div class="wrap">
+    <div class="section-head">
+      <div class="section-split__intro">
+        <span class="eyebrow"><span class="eyebrow__emoji" aria-hidden="true">💡</span>接入</span>
+        <h2>脚本接入</h2>
+        <p class="section-lead">插入以下代码即可实现脚本接入，用浏览器打开就能开始精修。</p>
+      </div>
+    </div>
+    <div class="callout callout--panel">
+      <span class="callout__emoji" aria-hidden="true">💡</span>
+      <p class="callout__body">在需要修改的 HTML 文件底部 <code>&lt;/body&gt;</code> 前面加入：<code class="callout__snippet">&lt;script
+  src="scripts/editor.js"&gt;
+&lt;/script&gt;</code>然后用浏览器打开页面即可。</p>
+    </div>
+  </div>
+</section>
+
+
+<section class="section">
+  <div class="wrap">
+    <div class="section-head">
+      <div class="section-split__intro">
+        <span class="eyebrow"><span class="eyebrow__emoji" aria-hidden="true">⌨️</span>操作</span>
+        <h2>常用快捷键</h2>
+        <p class="section-lead">精修时常用的键盘操作；Mac 使用 ⌥ / ⌘ / ⇧ 对应 Alt / Ctrl / Shift。</p>
+      </div>
+    </div>
+    <ul class="shortcut-grid">
+      <li><kbd>Alt + Shift + I</kbd> 开启 / 关闭检查模式</li>
+      <li><kbd>Alt + Shift + E</kbd> 打开 / 关闭样式面板</li>
+      <li><kbd>Alt + Shift + P</kbd> 切换样式 / 代码面板</li>
+      <li><kbd>Alt + Shift + V</kbd> 切换显示更改</li>
+      <li><kbd>Ctrl + Z</kbd> 撤销修改</li>
+      <li><kbd>Ctrl + Y</kbd> 还原撤销</li>
+      <li><kbd>Escape</kbd> 取消选中 / 退出</li>
+      <li><kbd>Alt + Shift + S</kbd> 下载 HTML</li>
+    </ul>
+  </div>
+</section>
+
+
+<section class="section">
+  <div class="wrap">
+    <div class="cta">
+      <div>
+        <span class="eyebrow"><span class="eyebrow__emoji" aria-hidden="true">🚀</span>动手试试</span>
+        <h2>让 AI 写结构，你来打磨细节</h2>
+        <p>点击右下角按钮进入编辑，选中这段文字，试着改改字号和颜色</p>
+      </div>
+      <a href="#" class="btn">这是一个按钮</a>
+    </div>
+  </div>
+</section>
+
+<footer class="footer">
+  PageEditor Demo — 所有修改实时生效，导出时自动清除编辑器代码
+</footer>
+
+<script src="scripts/editor.js" data-ve="1"></script>
+
+</body></html>

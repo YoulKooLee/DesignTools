@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>可编辑思维导图</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/mind-elixir@6/dist/MindElixir.css">
+<style>
+  html,body{margin:0;height:100%;background:#fafbfe;color:#1f2937;
+    font:14px/1.5 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+  #bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 14px;
+    background:#fff;border-bottom:1px solid #e6eaf3}
+  #bar strong{font-size:14px;margin-right:6px}
+  button{font:inherit;font-size:13px;padding:6px 11px;border:1px solid #d9dee9;
+    background:#fff;border-radius:8px;cursor:pointer;color:#334155}
+  button:hover{border-color:#94a3b8;background:#f8fafc}
+  #hint{margin-left:auto;font-size:12px;color:#94a3b8}
+  #map{width:100vw;height:calc(100vh - 49px);overflow:hidden}
+  #err{display:none;padding:28px;color:#b91c1c;line-height:1.9;font-size:14px}
+  #err code{background:#fef2f2;padding:1px 5px;border-radius:4px}
+</style>
+</head>
+<body>
+<div id="bar">
+  <strong>可编辑思维导图</strong>
+  <button data-act="undo">撤销</button>
+  <button data-act="redo">重做</button>
+  <button data-act="fit">适应画布</button>
+  <button data-act="expand">展开全部</button>
+  <button data-act="fold">折叠全部</button>
+  <button data-act="save">导出 JSON</button>
+  <button data-act="load">导入 JSON</button>
+  <input id="file" type="file" accept=".json,application/json" hidden>
+  <span id="hint">Tab 子主题 · Enter 同级 · 右键菜单里有概要/联系线/备注 · 拖动节点改结构</span>
+</div>
+<div id="map"></div>
+<div id="err"></div>
+
+<script>
+  setTimeout(function(){
+    if(!window.__mindReady){
+      var e = document.getElementById('err');
+      e.style.display = 'block';
+      e.innerHTML = '没能从 CDN 加载 mind-elixir。请检查网络（或代理）后刷新；'
+        + '若环境屏蔽 jsdelivr，可把 <code>MindElixir.js</code> 与 <code>MindElixir.css</code> '
+        + '下载到本文件同目录，再把两处链接改成相对路径。';
+      document.getElementById('map').style.display = 'none';
+    }
+  }, 8000);
+</script>
+
+<script type="module">
+const KEY = 'mind-elixir-map-v1';
+const CDN = 'https://cdn.jsdelivr.net/npm/mind-elixir@6/dist/MindElixir.js';
+
+const uid = () => Math.random().toString(36).slice(2, 10);
+
+// 初始数据：与画布当前结构一致，可随意改成你自己的提纲
+const makeDefault = () => ({
+  nodeData: {
+    id: uid(),
+    topic: '中心主题',
+    children: ['分支主题 1', '分支主题 2', '分支主题 3', '分支主题 4']
+      .map(t => ({ id: uid(), topic: t, children: [] }))
+  },
+  direction: 2
+});
+
+const mod = await import(CDN).catch(() => null);
+const MindElixir = mod ? (mod.default || mod.MindElixir) : null;
+
+if (!MindElixir) {
+  document.getElementById('err').style.display = 'block';
+  document.getElementById('err').textContent = 'mind-elixir 加载失败，请见上方提示。';
+  document.getElementById('map').style.display = 'none';
+} else {
+  window.__mindReady = true;
+
+  const SIDE = MindElixir.SIDE !== undefined ? MindElixir.SIDE : 2;
+
+  const mind = new MindElixir({
+    el: document.getElementById('map'),
+    direction: SIDE,
+    draggable: true,
+    editable: true,
+    contextMenu: true,
+    toolBar: true,
+    keypress: true,
+    allowUndo: true,
+    newTopicName: '新主题',
+    overflowHidden: false
+  });
+
+  function loadData() {
+    try {
+      const s = localStorage.getItem(KEY);
+      if (s) {
+        const d = JSON.parse(s);
+        if (d && d.nodeData && d.nodeData.topic) return d;
+      }
+    } catch (e) {}
+    return makeDefault();
+  }
+
+  const res = await mind.init(loadData()).catch(e => e);
+  if (res instanceof Error) console.warn('init:', res.message);
+
+  // 自动保存
+  let timer;
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(mind.getData())); } catch (e) {}
+  }
+  function scheduleSave() {
+    clearTimeout(timer);
+    timer = setTimeout(save, 400);
+  }
+  ['click', 'keyup', 'mouseup', 'touchend'].forEach(function(ev){
+    document.getElementById('map').addEventListener(ev, scheduleSave, true);
+  });
+  window.addEventListener('beforeunload', function(){
+    try { localStorage.setItem(KEY, JSON.stringify(mind.getData())); } catch (e) {}
+  });
+
+  function setExpanded(flag) {
+    const d = mind.getData();
+    (function walk(n) {
+      if (n.children) n.children.forEach(walk);
+      if (n.children && n.children.length) n.expanded = flag;
+    })(d.nodeData);
+    mind.refresh(d);
+  }
+
+  document.getElementById('bar').addEventListener('click', async function(e){
+    const act = e.target.dataset && e.target.dataset.act;
+    if (!act) return;
+    if (act === 'undo') mind.undo();
+    else if (act === 'redo') mind.redo();
+    else if (act === 'fit') mind.scaleFit();
+    else if (act === 'expand') setExpanded(true);
+    else if (act === 'fold') setExpanded(false);
+    else if (act === 'save') {
+      const blob = new Blob([JSON.stringify(mind.getData(), null, 2)], {type:'application/json'});
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'mindmap.json';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    } else if (act === 'load') {
+      document.getElementById('file').click();
+    }
+  });
+
+  document.getElementById('file').addEventListener('change', function(e){
+    const f = e.target.files[0];
+    if (!f) return;
+    const rd = new FileReader();
+    rd.onload = async function(){
+      try {
+        const d = JSON.parse(rd.result);
+        if (!d || !d.nodeData) throw new Error('不是 mind-elixir 的 JSON 结构');
+        await mind.init(d);
+        save();
+      } catch (err) {
+        alert('导入失败：' + err.message);
+      }
+    };
+    rd.readAsText(f);
+    e.target.value = '';
+  });
+}
+</script>
+</body>
+</html>
+<!-- （注：内容由AI生成） -->

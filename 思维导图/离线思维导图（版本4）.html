@@ -1,0 +1,922 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>离线思维导图 · 自由画布版</title>
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;background:#f7f8fc;color:#1f2937;
+    font:14px/1.5 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+  #bar{height:46px;display:flex;align-items:center;gap:6px;padding:0 12px;background:#fff;
+    border-bottom:1px solid #e6eaf3;white-space:nowrap;overflow-x:auto;z-index:30;position:relative}
+  #bar b{font-size:13px;margin-right:4px}
+  button{font:inherit;font-size:13px;padding:5px 10px;border:1px solid #d9dee9;background:#fff;
+    border-radius:7px;cursor:pointer;color:#334155}
+  button:hover{background:#f4f7fd;border-color:#a8b6cc}
+  #tip{margin-left:auto;padding-left:12px;font-size:12px;color:#94a3b8}
+
+  #stage{position:absolute;inset:46px 0 0 0;overflow:hidden;cursor:grab;
+    background:#f7f8fc radial-gradient(circle at 1px 1px,#e3e8f2 1px,transparent 0) 0 0/24px 24px}
+  #stage.panning{cursor:grabbing}
+  #world{position:absolute;left:0;top:0;width:12000px;height:12000px;transform-origin:0 0;will-change:transform}
+  #wire{position:absolute;inset:0;width:12000px;height:12000px;overflow:visible;pointer-events:none;z-index:1}
+  #guide{position:absolute;inset:0;width:12000px;height:12000px;overflow:visible;pointer-events:none;z-index:2}
+  #nodes{position:absolute;inset:0;z-index:3}
+
+  .box{position:absolute;left:0;top:0;will-change:transform}
+  .node{display:inline-flex;flex-direction:column;gap:4px;padding:8px 12px;background:#fff;
+    border:1px solid #dfe5f0;border-radius:10px;box-shadow:0 1px 3px rgba(15,23,42,.08);
+    cursor:grab;max-width:270px;user-select:none}
+  .node.editing{cursor:text}
+  .node:focus-within{border-color:#6366f1;box-shadow:0 0 0 3px rgba(99,102,241,.16)}
+  .node.root{padding:10px 18px;font-size:17px;font-weight:700;color:#fff;border-color:transparent;
+    background:linear-gradient(135deg,#6366f1,#8b5cf6)}
+  .node.d1{font-weight:600;color:#312e81;background:#eef2ff;border-color:#c7d2fe}
+  .box.dragging .node{cursor:grabbing;box-shadow:0 10px 24px rgba(15,23,42,.2);z-index:20}
+  .box.drop .node{outline:2px dashed #6366f1;outline-offset:3px}
+
+  .hd{display:flex;align-items:flex-start;gap:6px}
+  .txt{outline:none;white-space:pre-wrap;word-break:break-word;min-width:24px;max-width:224px;user-select:text}
+  .txt:empty::before{content:"空主题";color:#b8c2d1}
+  .ck{width:13px;height:13px;margin-top:5px;accent-color:#6366f1;cursor:pointer;flex:0 0 auto}
+  .node.done .txt{text-decoration:line-through;color:#94a3b8}
+  .img{display:block;max-width:214px;max-height:140px;border-radius:6px;object-fit:cover}
+  .bd{display:flex;gap:8px;font-size:11px;color:#64748b;line-height:1}
+  .bd span{cursor:pointer;user-select:none}
+  .bd span:hover{color:#6366f1}
+
+  .fold{position:absolute;right:-9px;top:50%;margin-top:-8px;width:16px;height:16px;border-radius:50%;
+    background:#fff;border:1px solid #cfd8e6;display:flex;align-items:center;justify-content:center;
+    font-size:11px;line-height:1;color:#64748b;cursor:pointer;user-select:none;z-index:5}
+
+  /* 右侧滑窗 */
+  #panel{position:fixed;right:0;top:46px;bottom:0;width:264px;background:#fff;border-left:1px solid #e2e8f0;
+    box-shadow:-8px 0 28px rgba(15,23,42,.1);padding:16px;display:none;z-index:40;overflow-y:auto;
+    transform:translateX(0)}
+  #panel.open{display:block}
+  #panel h4{margin:0 0 12px;font-size:13px;color:#334155;font-weight:700;display:flex;justify-content:space-between;align-items:center}
+  #panel h4 .close{cursor:pointer;color:#94a3b8;font-size:16px;line-height:1}
+  #panel .group{margin-bottom:14px}
+  #panel .group>.g-title{font-size:11px;color:#94a3b8;margin-bottom:6px;letter-spacing:.04em}
+  #panel .row{display:flex;align-items:center;gap:8px;margin:8px 0}
+  #panel .row label{flex:0 0 52px;color:#64748b;font-size:12px}
+  input[type=color]{width:34px;height:24px;padding:0;border:1px solid #d9dee9;border-radius:6px;background:#fff;cursor:pointer}
+  input[type=number]{width:64px;padding:4px 6px;border:1px solid #d9dee9;border-radius:6px;font:inherit;font-size:12px}
+  #panel .mini{padding:3px 8px;font-size:12px;line-height:1.2}
+  #panel .btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+  #panel .btns button{font-size:12px;padding:7px 4px}
+  #panel .note-preview{font-size:12px;color:#64748b;background:#f4f7fd;border-radius:6px;padding:6px 8px;margin-top:6px;word-break:break-word}
+  input[type=checkbox]{accent-color:#6366f1}
+</style>
+</head>
+<body>
+<div id="bar">
+  <b>离线思维导图</b>
+  <button data-act="child">子主题</button>
+  <button data-act="sibling">同级</button>
+  <button data-act="del">删除</button>
+  <button data-act="fold">折叠/展开</button>
+  <button data-act="auto">自动排版</button>
+  <button data-act="undo">撤销</button>
+  <button data-act="redo">重做</button>
+  <button data-act="fit">适应</button>
+  <button data-act="save">导出</button>
+  <button data-act="load">导入</button>
+  <input id="file" type="file" accept=".json,application/json" hidden>
+  <span id="tip">拖动卡片改位置（网格吸附+对齐参考线）· 拖左侧把手改层级 · 滚轮缩放 · 空白处平移</span>
+</div>
+
+<div id="stage">
+  <div id="world">
+    <svg id="wire"></svg>
+    <svg id="guide"></svg>
+    <div id="nodes"></div>
+  </div>
+</div>
+
+<aside id="panel">
+  <h4>节点属性 <span class="close" id="pClose">×</span></h4>
+
+  <div class="group">
+    <div class="g-title">文字内容</div>
+    <div class="row" style="display:block">
+      <textarea id="pText" rows="2" style="width:100%;border:1px solid #d9dee9;border-radius:6px;padding:6px 8px;font:inherit;font-size:13px;resize:vertical"></textarea>
+    </div>
+  </div>
+
+  <div class="group">
+    <div class="g-title">外观</div>
+    <div class="row"><label>背景</label><input type="color" id="pBg" value="#ffffff"><button class="mini" id="pBgX" title="还原默认">默认</button></div>
+    <div class="row"><label>文字色</label><input type="color" id="pFg" value="#1f2937"><button class="mini" id="pFgX" title="还原默认">默认</button></div>
+    <div class="row"><label>字号</label><input type="number" id="pSize" min="10" max="34" step="1" value="14"></div>
+    <div class="row"><label>加粗</label><input type="checkbox" id="pBold"></div>
+  </div>
+
+  <div class="group">
+    <div class="g-title">附加信息</div>
+    <div class="btns">
+      <button id="pLink">超链接</button>
+      <button id="pNote">备注</button>
+      <button id="pTodo">待办</button>
+      <button id="pImg">插入图片</button>
+      <button id="pRel">建立联系</button>
+      <button id="pDel" style="color:#b91c1c">删除节点</button>
+    </div>
+    <div id="pNotePreview" class="note-preview" style="display:none"></div>
+  </div>
+
+  <input id="imgFile" type="file" accept="image/*" hidden>
+</aside>
+
+<script>
+(function () {
+  'use strict';
+  var NS = 'http://www.w3.org/2000/svg';
+  var KEY = 'offline-mindmap-v3';
+  var HGAP = 56, VGAP = 18, GRID = 12, SNAP_TH = 6, OFF = 6000;
+
+  var stage = document.getElementById('stage');
+  var world = document.getElementById('world');
+  var wire = document.getElementById('wire');
+  var guide = document.getElementById('guide');
+  var nodesBox = document.getElementById('nodes');
+  var fileInput = document.getElementById('file');
+  var imgInput = document.getElementById('imgFile');
+  var panel = document.getElementById('panel');
+  var tip = document.getElementById('tip');
+
+  var state = load();
+  var data = state.root, rels = state.rels;
+  var sel = null, relMode = false, relFrom = null;
+  var scale = 1, tx = 0, ty = 0;
+  var undoStack = [], redoStack = [];
+  var elMap = new Map(), boxMap = new Map(), parentOf = new Map(), nodeById = new Map();
+
+  function uid() { return 'n' + Math.random().toString(36).slice(2, 9); }
+  function nd(t, kids) {
+    return { id: uid(), t: t, x: 0, y: 0, c: (kids || []).map(function (x) {
+      return typeof x === 'string' ? { id: uid(), t: x, x: 0, y: 0, c: [] } : x;
+    }) };
+  }
+  function makeDefault() {
+    return { root: nd('中心主题', ['分支主题 1', '分支主题 2', '分支主题 3', '分支主题 4']), rels: [] };
+  }
+  function ensureIds(n) {
+    if (!n.id) n.id = uid();
+    if (!n.c) n.c = [];
+    if (typeof n.x !== 'number') n.x = 0;
+    if (typeof n.y !== 'number') n.y = 0;
+    n.c.forEach(ensureIds);
+  }
+  function load() {
+    try {
+      var s = localStorage.getItem(KEY);
+      if (s) {
+        var d = JSON.parse(s);
+        if (d && d.root && typeof d.root.t === 'string') {
+          ensureIds(d.root);
+          d.rels = d.rels || [];
+          return d;
+        }
+      }
+    } catch (e) {}
+    return makeDefault();
+  }
+  function dump() { return { v: 3, root: data, rels: rels }; }
+  function persist() {
+    try { localStorage.setItem(KEY, JSON.stringify(dump())); }
+    catch (e) { tip.textContent = '本地存储已满，内容没保存 —— 建议先导出 JSON'; }
+  }
+  function pushUndo() {
+    undoStack.push(JSON.stringify(dump()));
+    if (undoStack.length > 80) undoStack.shift();
+    redoStack.length = 0;
+  }
+
+  /* ================= 渲染 ================= */
+  function render(focusNode) {
+    nodesBox.innerHTML = '';
+    wire.innerHTML = '';
+    guide.innerHTML = '';
+    elMap = new Map(); boxMap = new Map(); parentOf = new Map(); nodeById = new Map();
+    (function walk(n, p) {
+      parentOf.set(n, p);
+      nodeById.set(n.id, n);
+      (n.c || []).forEach(function (k) { walk(k, n); });
+    })(data, null);
+    buildTree(data, 0);
+    positionNodes();
+    drawWires();
+    syncPanel();
+    if (focusNode && elMap.get(focusNode)) focusOn(focusNode);
+  }
+
+  function buildTree(n, depth) {
+    var box = document.createElement('div');
+    box.className = 'box';
+
+    var el = document.createElement('div');
+    el.className = 'node' + (depth === 0 ? ' root' : depth === 1 ? ' d1' : '') + (n.done ? ' done' : '');
+    applyStyle(n, el);
+
+    if (n.img) {
+      var im = document.createElement('img');
+      im.className = 'img';
+      im.src = n.img;
+      im.alt = '';
+      im.addEventListener('mousedown', function (e) { e.stopPropagation(); });
+      el.appendChild(im);
+    }
+
+    var hd = document.createElement('div');
+    hd.className = 'hd';
+    if (n.todo) {
+      var ck = document.createElement('input');
+      ck.type = 'checkbox';
+      ck.className = 'ck';
+      ck.checked = !!n.done;
+      ck.addEventListener('mousedown', function (e) { e.stopPropagation(); });
+      ck.addEventListener('change', function () {
+        pushUndo();
+        n.done = ck.checked;
+        el.classList.toggle('done', !!n.done);
+        persist();
+      });
+      hd.appendChild(ck);
+    }
+    var txt = document.createElement('div');
+    txt.className = 'txt';
+    txt.contentEditable = 'true';
+    txt.spellcheck = false;
+    txt.textContent = n.t;
+    txt.addEventListener('input', function () {
+      n.t = txt.innerText.replace(/\s*\n\s*/g, ' ');
+      persist(); scheduleRelayout();
+    });
+    txt.addEventListener('keydown', function (e) { onKey(e, n); });
+    txt.addEventListener('focus', function () { sel = n; el.classList.add('editing'); syncPanel(); });
+    txt.addEventListener('blur', function () { el.classList.remove('editing'); });
+    hd.appendChild(txt);
+    el.appendChild(hd);
+
+    if (n.link || n.note) {
+      var bd = document.createElement('div');
+      bd.className = 'bd';
+      if (n.link) {
+        var a = document.createElement('span');
+        a.textContent = '🔗 链接';
+        a.title = n.link;
+        a.addEventListener('mousedown', function (e) { e.stopPropagation(); });
+        a.addEventListener('click', function (e) {
+          e.stopPropagation();
+          window.open(n.link, '_blank', 'noopener');
+        });
+        bd.appendChild(a);
+      }
+      if (n.note) {
+        var nb = document.createElement('span');
+        nb.textContent = '📝 备注';
+        nb.title = n.note;
+        nb.addEventListener('mousedown', function (e) { e.stopPropagation(); });
+        nb.addEventListener('click', function (e) {
+          e.stopPropagation();
+          openNote(n);
+        });
+        bd.appendChild(nb);
+      }
+      el.appendChild(bd);
+    }
+
+    // 层级拖拽把手（左侧小方块）
+    var grip = document.createElement('span');
+    grip.className = 'grip';
+    grip.title = '拖到其他主题上可改变层级';
+    grip.style.cssText = 'position:absolute;left:-8px;top:50%;margin-top:-7px;width:14px;height:14px;border-radius:4px;background:#fff;border:1px solid #cfd8e6;cursor:move;opacity:0;transition:opacity .12s';
+    grip.addEventListener('mouseenter', function () { grip.style.opacity = '1'; });
+    box.addEventListener('mouseenter', function () { grip.style.opacity = '1'; });
+    box.addEventListener('mouseleave', function () { grip.style.opacity = '0'; });
+    grip.addEventListener('mousedown', function (e) { startHierarchyDrag(e, n); });
+    box.appendChild(el);
+    box.appendChild(grip);
+
+    var kids = n.c || [];
+    if (kids.length) {
+      var f = document.createElement('span');
+      f.className = 'fold';
+      f.textContent = n.f ? '+' : '−';
+      f.addEventListener('mousedown', function (e) {
+        e.preventDefault(); e.stopPropagation();
+        n.f = !n.f; persist(); render(n);
+      });
+      box.appendChild(f);
+    }
+
+    box.addEventListener('mousedown', function (e) { onBoxMouseDown(e, n, el); });
+    box.addEventListener('click', function (e) {
+      if (relMode && relFrom && relFrom !== n) {
+        e.stopPropagation();
+        addRel(relFrom, n);
+        return;
+      }
+      sel = n;
+      syncPanel();
+    });
+
+    nodesBox.appendChild(box);
+    elMap.set(n, { box: box, node: el, txt: txt });
+    boxMap.set(box, n);
+    if (!n.f) kids.forEach(function (k) { buildTree(k, depth + 1); });
+  }
+
+  function applyStyle(n, el) {
+    el.style.background = ''; el.style.color = ''; el.style.fontSize = ''; el.style.fontWeight = '';
+    if (n.st) {
+      if (n.st.bg) el.style.background = n.st.bg;
+      if (n.st.fg) el.style.color = n.st.fg;
+      if (n.st.size) el.style.fontSize = n.st.size + 'px';
+      if (n.st.bold) el.style.fontWeight = '700';
+    }
+  }
+
+  function size(n) {
+    var e = elMap.get(n);
+    return { w: e.box.offsetWidth, h: e.box.offsetHeight };
+  }
+
+  function positionNodes() {
+    elMap.forEach(function (v, n) {
+      v.box.style.transform = 'translate(' + n.x + 'px,' + n.y + 'px)';
+    });
+  }
+
+  /* ================= 自动排版（左右分流） ================= */
+  function blockH(n, cache) {
+    if (cache.has(n)) return cache.get(n);
+    var s = size(n);
+    var kids = n.f ? [] : (n.c || []);
+    var v = s.h;
+    if (kids.length) {
+      var t = 0;
+      kids.forEach(function (k) { t += blockH(k, cache); });
+      t += VGAP * (kids.length - 1);
+      v = Math.max(s.h, t);
+    }
+    cache.set(n, v);
+    return v;
+  }
+
+  function autoLayout() {
+    var cache = new Map();
+    var s = size(data);
+    data.x = 0; data.y = -s.h / 2; data._w = s.w; data._h = s.h;
+    var kids = data.f ? [] : (data.c || []);
+    var right = [], left = [];
+    kids.forEach(function (k, i) { (i % 2 === 0 ? right : left).push(k); });
+
+    function place(n, side, x, yc) {
+      var ss = size(n);
+      n.x = x; n.y = yc - ss.h / 2; n._w = ss.w; n._h = ss.h;
+      var kk = n.f ? [] : (n.c || []);
+      if (!kk.length) return;
+      var hs = kk.map(function (k) { return blockH(k, cache); });
+      var total = 0;
+      hs.forEach(function (h) { total += h; });
+      total += VGAP * (kk.length - 1);
+      var y = yc - total / 2;
+      kk.forEach(function (k, i) {
+        var kh = hs[i], cy = y + kh / 2, kw = size(k).w;
+        var kx = side === 'r' ? n.x + n._w + HGAP : n.x - HGAP - kw;
+        place(k, side, kx, cy);
+        y += kh + VGAP;
+      });
+    }
+    function side(list, sd) {
+      if (!list.length) return;
+      var hs = list.map(function (k) { return blockH(k, cache); });
+      var total = 0;
+      hs.forEach(function (h) { total += h; });
+      total += VGAP * (list.length - 1);
+      var y = -total / 2;
+      list.forEach(function (k, i) {
+        var kh = hs[i], cy = y + kh / 2, kw = size(k).w;
+        var kx = sd === 'r' ? data._w + HGAP : -HGAP - kw;
+        place(k, sd, kx, cy);
+        y += kh + VGAP;
+      });
+    }
+    side(right, 'r');
+    side(left, 'l');
+    positionNodes();
+    drawWires();
+  }
+
+  /* ================= 连线（锚定卡片边缘） ================= */
+  function anchor(n, towardX) {
+    var w = n._w || size(n).w, h = n._h || size(n).h;
+    var cx = n.x + w / 2, cy = n.y + h / 2;
+    if (towardX >= cx) return { x: n.x + w, y: cy, side: 'r' };
+    return { x: n.x, y: cy, side: 'l' };
+  }
+
+  function drawWires() {
+    wire.innerHTML = '';
+    var defs = document.createElementNS(NS, 'defs');
+    var mk = document.createElementNS(NS, 'marker');
+    mk.setAttribute('id', 'arw');
+    mk.setAttribute('viewBox', '0 0 10 10');
+    mk.setAttribute('refX', '9'); mk.setAttribute('refY', '5');
+    mk.setAttribute('markerWidth', '7'); mk.setAttribute('markerHeight', '7');
+    mk.setAttribute('orient', 'auto-start-reverse');
+    var mp = document.createElementNS(NS, 'path');
+    mp.setAttribute('d', 'M0,0 L10,5 L0,10 z');
+    mp.setAttribute('fill', '#f59e0b');
+    mk.appendChild(mp); defs.appendChild(mk);
+    wire.appendChild(defs);
+
+    // 父子层级连线
+    (function walk(n) {
+      var kids = n.f ? [] : (n.c || []);
+      kids.forEach(function (k) {
+        var a = anchor(n, k.x);
+        var b = anchor(k, n.x);
+        var x1 = a.x + OFF, y1 = a.y + OFF;
+        var x2 = b.x + OFF, y2 = b.y + OFF;
+        var mx = (x1 + x2) / 2;
+        var p = document.createElementNS(NS, 'path');
+        p.setAttribute('d', 'M' + x1 + ' ' + y1 + ' C' + mx + ' ' + y1 + ' ' + mx + ' ' + y2 + ' ' + x2 + ' ' + y2);
+        p.setAttribute('fill', 'none');
+        p.setAttribute('stroke', '#c7d2fe');
+        p.setAttribute('stroke-width', '2');
+        wire.appendChild(p);
+        walk(k);
+      });
+    })(data);
+
+    // 自定义联系线
+    rels.forEach(function (r) {
+      var a = nodeById.get(r.from), b = nodeById.get(r.to);
+      if (!a || !b || !elMap.has(a) || !elMap.has(b)) return;
+      var x1 = a.x + (a._w || size(a).w) / 2 + OFF;
+      var y1 = a.y + (a._h || size(a).h) / 2 + OFF;
+      var x2 = b.x + (b._w || size(b).w) / 2 + OFF;
+      var y2 = b.y + (b._h || size(b).h) / 2 + OFF;
+      var mx = (x1 + x2) / 2, my = (y1 + y2) / 2 - Math.abs(x1 - x2) * 0.14;
+      var p = document.createElementNS(NS, 'path');
+      p.setAttribute('d', 'M' + x1 + ' ' + y1 + ' Q' + mx + ' ' + my + ' ' + x2 + ' ' + y2);
+      p.setAttribute('fill', 'none');
+      p.setAttribute('stroke', '#f59e0b');
+      p.setAttribute('stroke-width', '2');
+      p.setAttribute('stroke-dasharray', '6 4');
+      p.setAttribute('marker-end', 'url(#arw)');
+      wire.appendChild(p);
+      if (r.label) {
+        var t = document.createElementNS(NS, 'text');
+        t.setAttribute('x', mx); t.setAttribute('y', my - 6);
+        t.setAttribute('text-anchor', 'middle'); t.setAttribute('font-size', '12');
+        t.setAttribute('fill', '#b45309'); t.textContent = r.label;
+        wire.appendChild(t);
+      }
+    });
+  }
+
+  /* ================= 视图：平移 / 缩放 ================= */
+  function applyT() {
+    world.style.transform = 'translate(' + tx + 'px,' + ty + 'px) scale(' + scale + ')';
+  }
+  function fit() {
+    var r = stage.getBoundingClientRect();
+    var minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
+    elMap.forEach(function (v, n) {
+      var w = n._w || size(n).w, h = n._h || size(n).h;
+      minX = Math.min(minX, n.x); minY = Math.min(minY, n.y);
+      maxX = Math.max(maxX, n.x + w); maxY = Math.max(maxY, n.y + h);
+    });
+    if (minX > maxX) return;
+    var bw = maxX - minX, bh = maxY - minY;
+    var s = Math.min(1.15, Math.max(0.2, Math.min((r.width - 100) / bw, (r.height - 100) / bh)));
+    scale = s;
+    tx = r.width / 2 - (minX + bw / 2) * s;
+    ty = r.height / 2 - (minY + bh / 2) * s;
+    applyT();
+  }
+  function zoomAt(mx, my, f) {
+    var ns = Math.min(3, Math.max(0.15, scale * f));
+    var k = ns / scale;
+    tx = mx - (mx - tx) * k;
+    ty = my - (my - ty) * k;
+    scale = ns;
+    applyT();
+  }
+  function screenToWorld(sx, sy) {
+    var r = stage.getBoundingClientRect();
+    return { x: (sx - r.left - tx) / scale, y: (sy - r.top - ty) / scale };
+  }
+
+  var raf = 0;
+  function scheduleRelayout() {
+    if (raf) return;
+    raf = requestAnimationFrame(function () {
+      raf = 0;
+      elMap.forEach(function (v, n) { var s = size(n); n._w = s.w; n._h = s.h; });
+      drawWires();
+    });
+  }
+
+  function focusOn(n) {
+    var e = elMap.get(n);
+    if (!e) return;
+    e.txt.focus();
+    var r = document.createRange();
+    r.selectNodeContents(e.txt);
+    var s = window.getSelection();
+    s.removeAllRanges(); s.addRange(r);
+    sel = n; syncPanel();
+  }
+
+  function onKey(e, n) {
+    if (e.isComposing) return;
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (e.shiftKey) addChild(n); else addSibling(n);
+    } else if (e.key === 'Tab') {
+      e.preventDefault();
+      if (!e.shiftKey) addChild(n);
+    } else if (e.key === 'Backspace') {
+      var el = elMap.get(n).txt;
+      if (el.innerText.trim() === '' && parentOf.get(n)) { e.preventDefault(); delNode(n); }
+    } else if (e.key === 'Escape') {
+      e.target.blur();
+    }
+  }
+
+  /* ================= 结构操作 ================= */
+  function mkNode() { return { id: uid(), t: '新主题', x: 0, y: 0, c: [] }; }
+
+  function addChild(n) {
+    pushUndo();
+    n.c = n.c || []; n.f = false;
+    var k = mkNode();
+    var s = size(n);
+    k.x = n.x + s.w + HGAP; k.y = n.y;
+    n.c.push(k);
+    persist(); render(k);
+  }
+  function addSibling(n) {
+    var p = parentOf.get(n);
+    if (!p) { addChild(n); return; }
+    pushUndo();
+    var i = (p.c || []).indexOf(n);
+    var k = mkNode();
+    k.x = n.x; k.y = n.y + size(n).h + VGAP;
+    p.c.splice(i + 1, 0, k);
+    persist(); render(k);
+  }
+  function delNode(n) {
+    var p = parentOf.get(n);
+    if (!p) return;
+    pushUndo();
+    p.c = (p.c || []).filter(function (x) { return x !== n; });
+    rels = rels.filter(function (r) { return r.from !== n.id && r.to !== n.id; });
+    sel = null;
+    persist(); render();
+  }
+  function undo() {
+    if (!undoStack.length) return;
+    redoStack.push(JSON.stringify(dump()));
+    var d = JSON.parse(undoStack.pop());
+    data = d.root; rels = d.rels; ensureIds(data); sel = null;
+    persist(); render();
+  }
+  function redo() {
+    if (!redoStack.length) return;
+    undoStack.push(JSON.stringify(dump()));
+    var d = JSON.parse(redoStack.pop());
+    data = d.root; rels = d.rels; ensureIds(data); sel = null;
+    persist(); render();
+  }
+  function moveTo(from, to) {
+    if (!to || from === to) return;
+    var p = to;
+    while (p) { if (p === from) return; p = parentOf.get(p); }
+    var par = parentOf.get(from);
+    if (!par) return;
+    pushUndo();
+    par.c = (par.c || []).filter(function (x) { return x !== from; });
+    to.c = to.c || [];
+    to.c.push(from);
+    to.f = false;
+    persist(); render(from);
+  }
+
+  function addRel(from, to) {
+    if (rels.some(function (r) { return r.from === from.id && r.to === to.id; })) {
+      relMode = false; relFrom = null; setTip(); return;
+    }
+    var label = window.prompt('关系名（可留空）', '') || '';
+    pushUndo();
+    rels.push({ from: from.id, to: to.id, label: label });
+    relMode = false; relFrom = null;
+    persist(); render();
+    setTip();
+  }
+
+  /* ================= 右侧面板 ================= */
+  function openNote(n) {
+    var v = window.prompt('备注', n.note || '');
+    if (v === null) return;
+    pushUndo();
+    if (v.trim()) n.note = v.trim(); else delete n.note;
+    persist(); render(n);
+  }
+
+  function setTip() {
+    tip.textContent = relMode
+      ? '连线中：点另一个节点建立联系（Esc 取消）'
+      : '拖动卡片改位置（网格吸附+对齐参考线）· 拖左侧把手改层级 · 滚轮缩放 · 空白处平移';
+  }
+
+  function syncPanel() {
+    if (!sel) { panel.classList.remove('open'); return; }
+    panel.classList.add('open');
+    var st = sel.st || {};
+    document.getElementById('pText').value = sel.t || '';
+    document.getElementById('pBg').value = st.bg || '#ffffff';
+    document.getElementById('pFg').value = st.fg || '#1f2937';
+    document.getElementById('pSize').value = st.size || 14;
+    document.getElementById('pBold').checked = !!st.bold;
+    var np = document.getElementById('pNotePreview');
+    if (sel.note) { np.style.display = 'block'; np.textContent = '📝 ' + sel.note; }
+    else np.style.display = 'none';
+    document.getElementById('pTodo').textContent = sel.todo ? '取消待办' : '待办';
+    document.getElementById('pRel').textContent = relMode ? '连线中…' : '建立联系';
+  }
+
+  function refreshStyle() {
+    if (!sel) return;
+    var st = sel.st || {};
+    if (!st.bg && !st.fg && !st.size && !st.bold) sel.st = null; else sel.st = st;
+    persist();
+    var e = elMap.get(sel);
+    if (e) applyStyle(sel, e.node);
+    scheduleRelayout();
+  }
+
+  document.getElementById('pClose').addEventListener('click', function () { sel = null; syncPanel(); });
+
+  document.getElementById('pText').addEventListener('input', function () {
+    if (!sel) return;
+    sel.t = this.value;
+    var e = elMap.get(sel);
+    if (e) e.txt.textContent = sel.t;
+    persist(); scheduleRelayout();
+  });
+  document.getElementById('pBg').addEventListener('input', function () {
+    if (!sel) return;
+    sel.st = sel.st || {}; sel.st.bg = this.value; refreshStyle();
+  });
+  document.getElementById('pFg').addEventListener('input', function () {
+    if (!sel) return;
+    sel.st = sel.st || {}; sel.st.fg = this.value; refreshStyle();
+  });
+  document.getElementById('pBgX').addEventListener('click', function () {
+    if (!sel || !sel.st) return;
+    delete sel.st.bg; refreshStyle();
+  });
+  document.getElementById('pFgX').addEventListener('click', function () {
+    if (!sel || !sel.st) return;
+    delete sel.st.fg; refreshStyle();
+  });
+  document.getElementById('pSize').addEventListener('change', function () {
+    if (!sel) return;
+    sel.st = sel.st || {};
+    var v = Math.max(10, Math.min(34, parseInt(this.value, 10) || 14));
+    sel.st.size = v; refreshStyle();
+  });
+  document.getElementById('pBold').addEventListener('change', function () {
+    if (!sel) return;
+    sel.st = sel.st || {};
+    if (this.checked) sel.st.bold = true; else delete sel.st.bold;
+    refreshStyle();
+  });
+  document.getElementById('pLink').addEventListener('click', function () {
+    if (!sel) return;
+    var v = window.prompt('链接地址（留空则删除）', sel.link || '');
+    if (v === null) return;
+    pushUndo();
+    v = v.trim();
+    if (v) sel.link = /^https?:\/\//i.test(v) ? v : 'https://' + v;
+    else delete sel.link;
+    persist(); render(sel);
+  });
+  document.getElementById('pNote').addEventListener('click', function () { if (sel) openNote(sel); });
+  document.getElementById('pTodo').addEventListener('click', function () {
+    if (!sel) return;
+    pushUndo();
+    if (sel.todo) { delete sel.todo; delete sel.done; }
+    else sel.todo = true;
+    persist(); render(sel);
+  });
+  document.getElementById('pImg').addEventListener('click', function () {
+    if (!sel) return;
+    var v = window.prompt('图片 URL（留空则从本机选择文件，建议小于 1MB）', sel.img || '');
+    if (v === null) return;
+    v = v.trim();
+    if (v) { pushUndo(); sel.img = v; persist(); render(sel); }
+    else imgInput.click();
+  });
+  imgInput.addEventListener('change', function (e) {
+    var f = e.target.files[0];
+    if (!f || !sel) return;
+    if (f.size > 1024 * 1024) { alert('图片超过 1MB，浏览器本地存储放不下，请换小图或改用 URL。'); e.target.value = ''; return; }
+    var rd = new FileReader();
+    rd.onload = function () { pushUndo(); sel.img = rd.result; persist(); render(sel); };
+    rd.readAsDataURL(f);
+    e.target.value = '';
+  });
+  document.getElementById('pRel').addEventListener('click', function () {
+    if (!sel) return;
+    relMode = !relMode; relFrom = relMode ? sel : null;
+    setTip(); syncPanel();
+  });
+  document.getElementById('pDel').addEventListener('click', function () { if (sel) delNode(sel); });
+
+  /* ================= 卡片自由拖动：网格吸附 + 对齐参考线 ================= */
+  function alignSnap(node, rawX, rawY) {
+    var vx = null, hy = null, bestX = SNAP_TH + 1, bestY = SNAP_TH + 1;
+    var w = node._w || size(node).w, h = node._h || size(node).h;
+    var myX = [{pos:rawX, off:0},{pos:rawX + w/2, off:-w/2},{pos:rawX + w, off:-w}];
+    var myY = [{pos:rawY, off:0},{pos:rawY + h/2, off:-h/2},{pos:rawY + h, off:-h}];
+    elMap.forEach(function (v, o) {
+      if (o.id === node.id) return;
+      var ow = o._w || size(o).w, oh = o._h || size(o).h;
+      var ox = [o.x, o.x + ow/2, o.x + ow];
+      var oy = [o.y, o.y + oh/2, o.y + oh];
+      myX.forEach(function (e) { ox.forEach(function (c) {
+        var d = Math.abs(e.pos - c);
+        if (d < bestX) { bestX = d; vx = c; rawX = c + e.off; }
+      }); });
+      myY.forEach(function (e) { oy.forEach(function (c) {
+        var d = Math.abs(e.pos - c);
+        if (d < bestY) { bestY = d; hy = c; rawY = c + e.off; }
+      }); });
+    });
+    var snapX = vx != null ? rawX : Math.round(rawX / GRID) * GRID;
+    var snapY = hy != null ? rawY : Math.round(rawY / GRID) * GRID;
+    return { x: snapX, y: snapY, vx: vx, hy: hy };
+  }
+
+  function drawGuides(vx, hy) {
+    guide.innerHTML = '';
+    if (vx != null) {
+      var l = document.createElementNS(NS, 'line');
+      l.setAttribute('x1', vx); l.setAttribute('y1', 0); l.setAttribute('x2', vx); l.setAttribute('y2', 12000);
+      l.setAttribute('stroke', '#6366f1'); l.setAttribute('stroke-width', '1'); l.setAttribute('stroke-dasharray', '5 4');
+      guide.appendChild(l);
+    }
+    if (hy != null) {
+      var l2 = document.createElementNS(NS, 'line');
+      l2.setAttribute('x1', 0); l2.setAttribute('y1', hy); l2.setAttribute('x2', 12000); l2.setAttribute('y2', hy);
+      l2.setAttribute('stroke', '#6366f1'); l2.setAttribute('stroke-width', '1'); l2.setAttribute('stroke-dasharray', '5 4');
+      guide.appendChild(l2);
+    }
+  }
+
+  function onBoxMouseDown(e, n, el) {
+    if (e.button !== 0) return;
+    if (e.target.closest('.fold') || e.target.closest('.ck') || e.target.closest('.bd span')) return;
+    // 文本正在编辑时不启动拖拽
+    if (e.target.classList.contains('txt') && document.activeElement === e.target) return;
+
+    var start = { sx: e.clientX, sy: e.clientY, ox: n.x, oy: n.y, moved: false };
+    var box = elMap.get(n).box;
+
+    function move(ev) {
+      var dx = (ev.clientX - start.sx) / scale;
+      var dy = (ev.clientY - start.sy) / scale;
+      if (Math.abs(dx) + Math.abs(dy) > 3) start.moved = true;
+      if (!start.moved) return;
+      var snap = alignSnap(n, start.ox + dx, start.oy + dy);
+      n.x = snap.x; n.y = snap.y;
+      var s = size(n); n._w = s.w; n._h = s.h;
+      box.style.transform = 'translate(' + n.x + 'px,' + n.y + 'px)';
+      drawGuides(snap.vx, snap.hy);
+      drawWires();
+    }
+    function up() {
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', up);
+      box.classList.remove('dragging');
+      guide.innerHTML = '';
+      if (start.moved) { pushUndo(); persist(); }
+    }
+    box.classList.add('dragging');
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+  }
+
+  function startHierarchyDrag(e, n) {
+    e.preventDefault(); e.stopPropagation();
+    var self = elMap.get(n).box;
+    var sx = e.clientX, sy = e.clientY, target = null;
+
+    function move(ev) {
+      self.style.transform = 'translate(' + n.x + ((ev.clientX - sx) / scale) + 'px,' + n.y + ((ev.clientY - sy) / scale) + 'px)';
+      self.style.pointerEvents = 'none';
+      var under = document.elementFromPoint(ev.clientX, ev.clientY);
+      self.style.pointerEvents = '';
+      var box = under && under.closest ? under.closest('.box') : null;
+      if (target && target !== box) target.classList.remove('drop');
+      target = box && box !== self ? box : null;
+      if (target) target.classList.add('drop');
+    }
+    function up() {
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', up);
+      self.style.transform = '';
+      if (target) target.classList.remove('drop');
+      var to = target ? boxMap.get(target) : null;
+      if (to) moveTo(n, to);
+      else { positionNodes(); drawWires(); }
+    }
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+  }
+
+  /* ================= 空白平移 / 滚轮缩放 ================= */
+  var panning = false, px = 0, py = 0;
+  stage.addEventListener('mousedown', function (e) {
+    if (e.target.closest && e.target.closest('.box')) return;
+    panning = true; px = e.clientX; py = e.clientY;
+    stage.classList.add('panning');
+    sel = null; syncPanel();
+    e.preventDefault();
+  });
+  window.addEventListener('mousemove', function (e) {
+    if (!panning) return;
+    tx += e.clientX - px; ty += e.clientY - py;
+    px = e.clientX; py = e.clientY;
+    applyT();
+  });
+  window.addEventListener('mouseup', function () {
+    if (panning) { panning = false; stage.classList.remove('panning'); }
+  });
+  stage.addEventListener('wheel', function (e) {
+    e.preventDefault();
+    var r = stage.getBoundingClientRect();
+    zoomAt(e.clientX - r.left, e.clientY - r.top, e.deltaY < 0 ? 1.1 : 1 / 1.1);
+  }, { passive: false });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && relMode) { relMode = false; relFrom = null; setTip(); syncPanel(); }
+  });
+
+  /* ================= 顶栏按钮 ================= */
+  document.getElementById('bar').addEventListener('click', function (e) {
+    var act = e.target.dataset && e.target.dataset.act;
+    if (!act) return;
+    var t = sel || data;
+    if (act === 'child') addChild(t);
+    else if (act === 'sibling') { if (t === data) addChild(t); else addSibling(t); }
+    else if (act === 'del') { if (t !== data) delNode(t); }
+    else if (act === 'fold') { t.f = !t.f; persist(); render(t); }
+    else if (act === 'auto') { pushUndo(); autoLayout(); persist(); }
+    else if (act === 'undo') undo();
+    else if (act === 'redo') redo();
+    else if (act === 'fit') fit();
+    else if (act === 'save') {
+      var blob = new Blob([JSON.stringify(dump(), null, 2)], { type: 'application/json' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'mindmap.json';
+      a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+    } else if (act === 'load') fileInput.click();
+  });
+
+  fileInput.addEventListener('change', function (e) {
+    var f = e.target.files[0];
+    if (!f) return;
+    var rd = new FileReader();
+    rd.onload = function () {
+      try {
+        var d = JSON.parse(rd.result);
+        if (!d || !d.root || typeof d.root.t === 'string') throw new Error('不是本文件的 JSON 结构');
+        pushUndo();
+        data = d.root; rels = d.rels || []; ensureIds(data);
+        sel = null;
+        persist(); render(); fit();
+      } catch (err) { alert('导入失败：' + err.message); }
+    };
+    rd.readAsText(f);
+    e.target.value = '';
+  });
+
+  ensureIds(data);
+  render();
+  setTip();
+  setTimeout(function () { autoLayout(); fit(); }, 30);
+})();
+</script>
+</body>
+</html>

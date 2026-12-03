@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>离线思维导图</title>
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;background:#f7f8fc;color:#1f2937;
+    font:14px/1.5 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+  #bar{height:46px;display:flex;align-items:center;gap:6px;padding:0 12px;background:#fff;
+    border-bottom:1px solid #e6eaf3;white-space:nowrap;overflow-x:auto}
+  #bar b{font-size:13px;margin-right:4px}
+  button{font:inherit;font-size:13px;padding:5px 10px;border:1px solid #d9dee9;background:#fff;
+    border-radius:7px;cursor:pointer;color:#334155}
+  button:hover{background:#f4f7fd;border-color:#a8b6cc}
+  #tip{margin-left:auto;padding-left:12px;font-size:12px;color:#94a3b8}
+  #stage{position:absolute;inset:46px 0 0 0;overflow:hidden;cursor:grab;
+    background:#f7f8fc radial-gradient(circle at 1px 1px,#e3e8f2 1px,transparent 0) 0 0/24px 24px}
+  #stage.panning{cursor:grabbing}
+  #layer{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}
+  #wires{position:absolute;left:-6000px;top:-6000px;width:12000px;height:12000px;pointer-events:none}
+  .box{position:absolute;left:0;top:0}
+  .node{position:relative;display:inline-block;vertical-align:top;max-width:240px;min-width:44px;
+    padding:6px 12px;background:#fff;border:1px solid #dfe5f0;border-radius:9px;
+    box-shadow:0 1px 3px rgba(15,23,42,.06);outline:none;white-space:pre-wrap;
+    word-break:break-word;cursor:text}
+  .node:focus{border-color:#6366f1;box-shadow:0 0 0 3px rgba(99,102,241,.16)}
+  .node.root{padding:9px 18px;font-size:17px;font-weight:700;color:#fff;border-color:transparent;
+    background:linear-gradient(135deg,#6366f1,#8b5cf6);max-width:300px}
+  .node.d1{font-weight:600;color:#312e81;background:#eef2ff;border-color:#c7d2fe}
+  .node:empty::before{content:"空主题";color:#b8c2d1}
+  .grip{position:absolute;left:-8px;top:50%;margin-top:-7px;width:14px;height:14px;border-radius:4px;
+    background:#fff;border:1px solid #cfd8e6;cursor:move;opacity:0;transition:opacity .12s}
+  .node:hover+.grip,.grip:hover{opacity:1}
+  .fold{position:absolute;right:-9px;top:50%;margin-top:-8px;width:16px;height:16px;border-radius:50%;
+    background:#fff;border:1px solid #cfd8e6;display:flex;align-items:center;justify-content:center;
+    font-size:11px;line-height:1;color:#64748b;cursor:pointer;user-select:none}
+  .box.drop .node{outline:2px dashed #6366f1;outline-offset:3px}
+</style>
+</head>
+<body>
+<div id="bar">
+  <b>离线思维导图</b>
+  <button data-act="child">子主题</button>
+  <button data-act="sibling">同级</button>
+  <button data-act="del">删除</button>
+  <button data-act="fold">折叠/展开</button>
+  <button data-act="undo">撤销</button>
+  <button data-act="redo">重做</button>
+  <button data-act="fit">适应</button>
+  <button data-act="save">导出</button>
+  <button data-act="load">导入</button>
+  <input id="file" type="file" accept=".json,application/json" hidden>
+  <span id="tip">空白处拖动平移 · 滚轮缩放 · 点节点改名 · Tab 子主题 · Enter 同级 · 拖左侧小方块改层级</span>
+</div>
+<div id="stage">
+  <div id="layer">
+    <svg id="wires"><g></g></svg>
+    <div id="nodes"></div>
+  </div>
+</div>
+<script>
+(function () {
+  'use strict';
+  var KEY = 'offline-mindmap-v1';
+  var HGAP = 46, VGAP = 10, OFF = 6000;
+
+  var stage = document.getElementById('stage');
+  var layer = document.getElementById('layer');
+  var nodesBox = document.getElementById('nodes');
+  var wireG = document.querySelector('#wires g');
+  var fileInput = document.getElementById('file');
+
+  var data = loadData();
+  var sel = null;
+  var scale = 1, tx = 0, ty = 0;
+  var undoStack = [], redoStack = [];
+  var elMap = new Map(), boxMap = new Map(), parentOf = new Map(), bhCache = new Map();
+
+  function makeDefault() {
+    return { t: '中心主题', c: ['分支主题 1', '分支主题 2', '分支主题 3', '分支主题 4']
+      .map(function (t) { return { t: t, c: [] }; }) };
+  }
+  function loadData() {
+    try {
+      var s = localStorage.getItem(KEY);
+      if (s) { var d = JSON.parse(s); if (d && typeof d.t === 'string') return d; }
+    } catch (e) {}
+    return makeDefault();
+  }
+  function persist() {
+    try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) {}
+  }
+
+  function render(focusNode) {
+    nodesBox.innerHTML = '';
+    wireG.innerHTML = '';
+    elMap = new Map(); boxMap = new Map(); parentOf = new Map();
+    (function walk(n, p) {
+      parentOf.set(n, p);
+      (n.c || []).forEach(function (k) { walk(k, n); });
+    })(data, null);
+    buildTree(data, 0);
+    layout();
+    applyPositions();
+    if (focusNode && elMap.get(focusNode)) focusOn(focusNode);
+  }
+
+  function buildTree(n, depth) {
+    var box = document.createElement('div');
+    box.className = 'box';
+
+    var el = document.createElement('div');
+    el.className = 'node' + (depth === 0 ? ' root' : depth === 1 ? ' d1' : '');
+    el.contentEditable = 'true';
+    el.spellcheck = false;
+    el.textContent = n.t;
+    el.addEventListener('input', function () {
+      n.t = el.innerText.replace(/\s*\n\s*/g, ' ');
+      persist(); scheduleLayout();
+    });
+    el.addEventListener('keydown', function (e) { onKey(e, n); });
+    el.addEventListener('focus', function () { sel = n; });
+
+    var grip = document.createElement('span');
+    grip.className = 'grip';
+    grip.title = '拖到其他主题上可改变层级';
+    grip.addEventListener('mousedown', function (e) { startDrag(e, n); });
+
+    box.appendChild(el);
+    box.appendChild(grip);
+
+    var kids = n.c || [];
+    if (kids.length) {
+      var f = document.createElement('span');
+      f.className = 'fold';
+      f.textContent = n.f ? '+' : '−';
+      f.addEventListener('mousedown', function (e) {
+        e.preventDefault(); e.stopPropagation();
+        n.f = !n.f; persist(); render(n);
+      });
+      box.appendChild(f);
+    }
+
+    nodesBox.appendChild(box);
+    elMap.set(n, { box: box, node: el });
+    boxMap.set(box, n);
+    if (!n.f) kids.forEach(function (k) { buildTree(k, depth + 1); });
+  }
+
+  function size(n) {
+    var e = elMap.get(n);
+    return { w: e.box.offsetWidth, h: e.box.offsetHeight };
+  }
+
+  function blockH(n) {
+    if (bhCache.has(n)) return bhCache.get(n);
+    var s = size(n);
+    var kids = n.f ? [] : (n.c || []);
+    var v = s.h;
+    if (kids.length) {
+      var t = 0;
+      kids.forEach(function (k) { t += blockH(k); });
+      t += VGAP * (kids.length - 1);
+      v = Math.max(s.h, t);
+    }
+    bhCache.set(n, v);
+    return v;
+  }
+
+  function place(n, side, x, yc) {
+    var s = size(n);
+    n._x = x; n._y = yc - s.h / 2; n._w = s.w; n._h = s.h;
+    var kids = n.f ? [] : (n.c || []);
+    if (!kids.length) return;
+    var hs = kids.map(blockH);
+    var total = 0;
+    hs.forEach(function (h) { total += h; });
+    total += VGAP * (kids.length - 1);
+    var y = yc - total / 2;
+    kids.forEach(function (k, i) {
+      var kh = hs[i], cy = y + kh / 2, kw = size(k).w;
+      var kx = side === 'r' ? n._x + n._w + HGAP : n._x - HGAP - kw;
+      place(k, side, kx, cy);
+      y += kh + VGAP;
+    });
+  }
+
+  function layout() {
+    bhCache = new Map();
+    var s = size(data);
+    data._w = s.w; data._h = s.h; data._x = 0; data._y = -s.h / 2;
+    var kids = data.f ? [] : (data.c || []);
+    var right = [], left = [];
+    kids.forEach(function (k, i) { (i % 2 === 0 ? right : left).push(k); });
+
+    function side(list, sd) {
+      if (!list.length) return;
+      var hs = list.map(blockH);
+      var total = 0;
+      hs.forEach(function (h) { total += h; });
+      total += VGAP * (list.length - 1);
+      var y = -total / 2;
+      list.forEach(function (k, i) {
+        var kh = hs[i], cy = y + kh / 2, kw = size(k).w;
+        var kx = sd === 'r' ? data._w + HGAP : -HGAP - kw;
+        place(k, sd, kx, cy);
+        y += kh + VGAP;
+      });
+    }
+    side(right, 'r');
+    side(left, 'l');
+  }
+
+  function applyPositions() {
+    elMap.forEach(function (v, n) {
+      v.box.style.left = n._x + 'px';
+      v.box.style.top = n._y + 'px';
+    });
+    drawWires();
+  }
+
+  function drawWires() {
+    wireG.innerHTML = '';
+    (function walk(n) {
+      var kids = n.f ? [] : (n.c || []);
+      kids.forEach(function (k) {
+        var pRight = k._x > n._x;
+        var x1 = (pRight ? n._x + n._w : n._x) + OFF;
+        var y1 = n._y + n._h / 2 + OFF;
+        var x2 = (pRight ? k._x : k._x + k._w) + OFF;
+        var y2 = k._y + k._h / 2 + OFF;
+        var mx = (x1 + x2) / 2;
+        var p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        p.setAttribute('d', 'M' + x1 + ' ' + y1 + ' C' + mx + ' ' + y1 + ' ' + mx + ' ' + y2 + ' ' + x2 + ' ' + y2);
+        p.setAttribute('fill', 'none');
+        p.setAttribute('stroke', '#c7d2fe');
+        p.setAttribute('stroke-width', '2');
+        wireG.appendChild(p);
+        walk(k);
+      });
+    })(data);
+  }
+
+  function applyT() {
+    layer.style.transform = 'translate(' + tx + 'px,' + ty + 'px) scale(' + scale + ')';
+  }
+
+  function fit() {
+    var r = stage.getBoundingClientRect();
+    var minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
+    elMap.forEach(function (v, n) {
+      minX = Math.min(minX, n._x); minY = Math.min(minY, n._y);
+      maxX = Math.max(maxX, n._x + n._w); maxY = Math.max(maxY, n._y + n._h);
+    });
+    if (minX > maxX) return;
+    var bw = maxX - minX, bh = maxY - minY;
+    var s = Math.min(1.15, Math.max(0.2, Math.min((r.width - 100) / bw, (r.height - 100) / bh)));
+    scale = s;
+    tx = r.width / 2 - (minX + bw / 2) * s;
+    ty = r.height / 2 - (minY + bh / 2) * s;
+    applyT();
+  }
+
+  function zoomAt(mx, my, f) {
+    var ns = Math.min(3, Math.max(0.15, scale * f));
+    var k = ns / scale;
+    tx = mx - (mx - tx) * k;
+    ty = my - (my - ty) * k;
+    scale = ns;
+    applyT();
+  }
+
+  var raf = 0;
+  function scheduleLayout() {
+    if (raf) return;
+    raf = requestAnimationFrame(function () {
+      raf = 0; layout(); applyPositions();
+    });
+  }
+
+  function focusOn(n) {
+    var e = elMap.get(n);
+    if (!e) return;
+    e.node.focus();
+    var r = document.createRange();
+    r.selectNodeContents(e.node);
+    var s = window.getSelection();
+    s.removeAllRanges(); s.addRange(r);
+    sel = n;
+  }
+
+  function onKey(e, n) {
+    if (e.isComposing) return;
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (e.shiftKey) addChild(n); else addSibling(n);
+    } else if (e.key === 'Tab') {
+      e.preventDefault();
+      if (!e.shiftKey) addChild(n);
+    } else if (e.key === 'Backspace') {
+      var el = elMap.get(n).node;
+      if (el.innerText.trim() === '' && parentOf.get(n)) { e.preventDefault(); delNode(n); }
+    } else if (e.key === 'Escape') {
+      e.target.blur();
+    }
+  }
+
+  function pushUndo() {
+    undoStack.push(JSON.stringify(data));
+    if (undoStack.length > 100) undoStack.shift();
+    redoStack.length = 0;
+  }
+
+  function addChild(n) {
+    pushUndo();
+    n.c = n.c || []; n.f = false;
+    var k = { t: '新主题', c: [] };
+    n.c.push(k);
+    persist(); render(k);
+  }
+
+  function addSibling(n) {
+    var p = parentOf.get(n);
+    if (!p) { addChild(n); return; }
+    pushUndo();
+    var i = (p.c || []).indexOf(n);
+    var k = { t: '新主题', c: [] };
+    p.c.splice(i + 1, 0, k);
+    persist(); render(k);
+  }
+
+  function delNode(n) {
+    var p = parentOf.get(n);
+    if (!p) return;
+    pushUndo();
+    p.c = (p.c || []).filter(function (x) { return x !== n; });
+    persist(); render(p);
+  }
+
+  function undo() {
+    if (!undoStack.length) return;
+    redoStack.push(JSON.stringify(data));
+    data = JSON.parse(undoStack.pop());
+    persist(); render();
+  }
+
+  function redo() {
+    if (!redoStack.length) return;
+    undoStack.push(JSON.stringify(data));
+    data = JSON.parse(redoStack.pop());
+    persist(); render();
+  }
+
+  function moveTo(from, to) {
+    if (!to || from === to) return;
+    var p = to;
+    while (p) { if (p === from) return; p = parentOf.get(p); }
+    var par = parentOf.get(from);
+    if (!par) return;
+    pushUndo();
+    par.c = (par.c || []).filter(function (x) { return x !== from; });
+    to.c = to.c || [];
+    to.c.push(from);
+    to.f = false;
+    persist(); render(from);
+  }
+
+  function startDrag(e, n) {
+    e.preventDefault(); e.stopPropagation();
+    var self = elMap.get(n).box;
+    var sx = e.clientX, sy = e.clientY, target = null;
+
+    function move(ev) {
+      self.style.transform = 'translate(' + ((ev.clientX - sx) / scale) + 'px,' + ((ev.clientY - sy) / scale) + 'px)';
+      self.style.pointerEvents = 'none';
+      var under = document.elementFromPoint(ev.clientX, ev.clientY);
+      self.style.pointerEvents = '';
+      var box = under && under.closest ? under.closest('.box') : null;
+      if (target && target !== box) target.classList.remove('drop');
+      target = box && box !== self ? box : null;
+      if (target) target.classList.add('drop');
+    }
+    function up() {
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', up);
+      self.style.transform = '';
+      if (target) target.classList.remove('drop');
+      var to = target ? boxMap.get(target) : null;
+      if (to) moveTo(n, to);
+      else { layout(); applyPositions(); }
+    }
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+  }
+
+  var panning = false, px = 0, py = 0;
+  stage.addEventListener('mousedown', function (e) {
+    if (e.target.closest && e.target.closest('.box')) return;
+    panning = true; px = e.clientX; py = e.clientY; sel = null;
+    stage.classList.add('panning');
+    e.preventDefault();
+  });
+  window.addEventListener('mousemove', function (e) {
+    if (!panning) return;
+    tx += e.clientX - px; ty += e.clientY - py;
+    px = e.clientX; py = e.clientY;
+    applyT();
+  });
+  window.addEventListener('mouseup', function () {
+    if (panning) { panning = false; stage.classList.remove('panning'); }
+  });
+  stage.addEventListener('wheel', function (e) {
+    e.preventDefault();
+    var r = stage.getBoundingClientRect();
+    zoomAt(e.clientX - r.left, e.clientY - r.top, e.deltaY < 0 ? 1.1 : 1 / 1.1);
+  }, { passive: false });
+
+  document.getElementById('bar').addEventListener('click', function (e) {
+    var act = e.target.dataset && e.target.dataset.act;
+    if (!act) return;
+    var t = sel || data;
+    if (act === 'child') addChild(t);
+    else if (act === 'sibling') { if (t === data) addChild(t); else addSibling(t); }
+    else if (act === 'del') { if (t !== data) delNode(t); }
+    else if (act === 'fold') { t.f = !t.f; persist(); render(t); }
+    else if (act === 'undo') undo();
+    else if (act === 'redo') redo();
+    else if (act === 'fit') fit();
+    else if (act === 'save') {
+      var blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'mindmap.json';
+      a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+    } else if (act === 'load') fileInput.click();
+  });
+
+  fileInput.addEventListener('change', function (e) {
+    var f = e.target.files[0];
+    if (!f) return;
+    var rd = new FileReader();
+    rd.onload = function () {
+      try {
+        var d = JSON.parse(rd.result);
+        if (!d || typeof d.t !== 'string') throw new Error('不是本文件的 JSON 结构');
+        data = d; persist(); render(); fit();
+      } catch (err) { alert('导入失败：' + err.message); }
+    };
+    rd.readAsText(f);
+    e.target.value = '';
+  });
+
+  render();
+  setTimeout(fit, 30);
+})();
+</script>
+</body>
+</html>

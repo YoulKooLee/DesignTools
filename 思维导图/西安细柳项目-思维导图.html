@@ -100,14 +100,27 @@
   .box:hover,.box.dragging{z-index:9999!important}
   .rel-hit{fill:none;stroke:transparent;stroke-width:16;pointer-events:stroke;cursor:pointer}
   .rel-path,.rel-halo,.rel-preview{pointer-events:none;fill:none}
+  .rel-path{stroke-linecap:round;stroke-linejoin:round}
   .rel-halo{stroke:#fff;stroke-width:7}
   .rel-preview{stroke-width:2;stroke-dasharray:6 4}
-  /* v7: 文案标签独立底色 + 可见 fill（旧版被 fill:none 覆盖导致全透明） */
-  .rel-label{font-size:12px;font-weight:600;pointer-events:none;paint-order:stroke;stroke-width:3px;stroke-linejoin:round}
+  /* v16: 纯文本标签 + 白描边（参照项目风格） */
+  .rel-label{font-size:12px;font-weight:600;pointer-events:none;paint-order:stroke;stroke:#fff;stroke-width:3px;stroke-linejoin:round}
   .rel-label-bg{pointer-events:none}
-  .rel-dot{pointer-events:all;cursor:pointer}
+  .rel-dot{pointer-events:all;cursor:grab}
+  /* v17: 连线手柄（中点拖弧度、端点拖换边） */
+  .rel-handle{pointer-events:none}
+  .rel-handle-hit{fill:transparent;cursor:grab;pointer-events:all}
+  .rel-snap{pointer-events:none}
+  /* v17: 选中连线时，卡片不再因 hover 抬升，且隐藏 + 按钮，避免挡住端点手柄 */
+  .rel-editing .box:hover{z-index:auto!important}
+  .rel-editing #relwire{z-index:2000}   /* .box 自身 z-index:500，必须压过它 */
+  .rel-editing .addbtn{display:none}
+  .rel-dragging{cursor:grabbing}
+  .rel-dragging .rel-handle-hit,.rel-dragging .rel-dot{cursor:grabbing}
 
-  .box{position:absolute;left:0;top:0;will-change:transform;transform-origin:0 0}
+  /* v17: 去掉常驻 will-change，避免每个节点被缓存为独立合成层、缩放后复用旧位图导致文字发糊 */
+  .box{position:absolute;left:0;top:0;transform-origin:0 0}
+  .box.dragging{will-change:transform}
   .node{position:relative;display:inline-flex;flex-direction:column;gap:4px;padding:8px 12px;background:var(--node);
     border:1px solid var(--border);border-radius:10px;box-shadow:0 1px 3px var(--shadow);
     cursor:grab;max-width:280px;user-select:none;transition:box-shadow .15s,border-color .15s}
@@ -525,7 +538,12 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     if (!d || typeof d !== 'object') throw new Error('不是有效的 JSON');
     if (d.root && typeof d.root.t === 'string') {
       var rs = (d.rels || []).map(function (r) {
-        return { id:r.id || uid(), from:r.from, to:r.to, label:r.label || '', color:r.color || '', dash:!!r.dash, width:r.width || 2 };
+        var o = { id:r.id || uid(), from:r.from, to:r.to, label:r.label || '', color:r.color || '', dash:!!r.dash, width:r.width || 2 };
+        /* v17: 保留可编辑锚点/弧度字段，否则刷新后会被丢弃 */
+        if (r.aS === 'l' || r.aS === 'r' || r.aS === 't' || r.aS === 'b') o.aS = r.aS;
+        if (r.bS === 'l' || r.bS === 'r' || r.bS === 't' || r.bS === 'b') o.bS = r.bS;
+        if (r.bend && (r.bend.x || r.bend.y)) o.bend = { x:+r.bend.x || 0, y:+r.bend.y || 0 };
+        return o;
       });
       return { root:d.root, rels:rs, opt:Object.assign({}, DEFAULT_OPT, d.opt || {}) };
     }
@@ -737,6 +755,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     if (multi) p.push('已选 ' + selSet.size + ' 个主题');
     else { var cur = sel; while (cur) { p.unshift(cur.t || '空主题'); cur = parentOf.get(cur); } }
     $('stPath').textContent = p.join('  /  ');
+    drawRels(); // v15: 选中节点后同步刷新关系线的弱化/高亮
   }
   function editingBlur() {
     if (editStart) {
@@ -1041,27 +1060,59 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     });
     return arr;
   }
-  function relAnchors(a, b) {
-    var A = boxOf(a), B = boxOf(b);
-    var acx = A.x + A.w / 2, acy = A.y + A.h / 2, bcx = B.x + B.w / 2, bcy = B.y + B.h / 2;
-    var dx = bcx - acx, dy = bcy - acy, stub = 22;
-    var horiz = Math.abs(dx) >= Math.abs(dy) * 0.55;
-    var p1, p2, d1, d2;
-    if (horiz) {
-      var sg = dx >= 0 ? 1 : -1;
-      p1 = { x:sg > 0 ? A.x + A.w : A.x, y:acy };
-      p2 = { x:sg > 0 ? B.x : B.x + B.w, y:bcy };
-      d1 = { x:sg, y:0 }; d2 = { x:-sg, y:0 };
-    } else {
-      var sg2 = dy >= 0 ? 1 : -1;
-      p1 = { x:acx, y:sg2 > 0 ? A.y + A.h : A.y };
-      p2 = { x:bcx, y:sg2 > 0 ? B.y : B.y + B.h };
-      d1 = { x:0, y:sg2 }; d2 = { x:0, y:-sg2 };
-    }
-    return { p1:p1, p2:p2,
-      s1:{ x:p1.x + d1.x * stub, y:p1.y + d1.y * stub },
-      s2:{ x:p2.x + d2.x * stub, y:p2.y + d2.y * stub } };
+  /* v17: 四边中心锚点 + 可编辑弧度
+     - 起止边可选 l/r/t/b，缺省走 v16 自动选边（同列看通道空闲侧、非同列相向出线）
+     - 锚点永远落在卡片四条边的中点，不允许自由落点
+     - 曲线 = 起点 → 中间节点 → 终点（两段三次贝塞尔），端点严格垂直插入卡片，
+       中间节点就是用户拖拽的弧度手柄 */
+  var SIDE_N = { l:{ x:-1, y:0 }, r:{ x:1, y:0 }, t:{ x:0, y:-1 }, b:{ x:0, y:1 } };
+  function sidePt(B, s) {
+    if (s === 'l') return { x:B.x, y:B.y + B.h / 2 };
+    if (s === 'r') return { x:B.x + B.w, y:B.y + B.h / 2 };
+    if (s === 't') return { x:B.x + B.w / 2, y:B.y };
+    return { x:B.x + B.w / 2, y:B.y + B.h };
   }
+  function autoSide(a, b) {
+    var A = boxOf(a), B = boxOf(b);
+    var ax = A.x + A.w / 2, bx = B.x + B.w / 2;
+    if (Math.abs(ax - bx) < 40) {
+      var ay = A.y + A.h / 2, by = B.y + B.h / 2;
+      var yTop = Math.min(ay, by), yBot = Math.max(ay, by);
+      function corridorBusy(right) {
+        var cx = right ? A.x + A.w : A.x - 70;
+        var busy = false;
+        elMap.forEach(function (v, n) {
+          if (n === a || n === b) return;
+          var o = boxOf(n);
+          if (o.x < cx + 70 && o.x + o.w > cx && o.y < yBot && o.y + o.h > yTop) busy = true;
+        });
+        return busy;
+      }
+      var rightBusy = corridorBusy(true), leftBusy = corridorBusy(false);
+      var s = (rightBusy ? !leftBusy : true) ? 'r' : 'l';
+      return [s, s];
+    }
+    return bx >= ax ? ['r', 'l'] : ['l', 'r'];
+  }
+  function relAnchors(a, b, r) {
+    var A = boxOf(a), B = boxOf(b), sd = autoSide(a, b);
+    var s1 = (r && r.aS) || sd[0], s2 = (r && r.bS) || sd[1];
+    var p1 = sidePt(A, s1), p2 = sidePt(B, s2);
+    var n1 = SIDE_N[s1], n2 = SIDE_N[s2];
+    var dot = n1.x * n2.x + n1.y * n2.y;
+    var base = { x:(p1.x + p2.x) / 2, y:(p1.y + p2.y) / 2 };
+    /* 两侧法向不相对时给中间节点一个外凸量，避免同侧出线贴成一条直线 */
+    if (dot > -0.5) {
+      var dist = Math.hypot(p2.x - p1.x, p2.y - p1.y) || 1;
+      var k = Math.max(40, Math.min(150, dist * 0.32));
+      var sx = n1.x + n2.x, sy = n1.y + n2.y, ln = Math.hypot(sx, sy) || 1;
+      base.x += sx / ln * k; base.y += sy / ln * k;
+    }
+    var bd = (r && r.bend) || { x:0, y:0 };
+    return { p1:p1, p2:p2, n1:n1, n2:n2, s1:s1, s2:s2, base:base,
+      node:{ x:base.x + bd.x, y:base.y + bd.y } };
+  }
+  function unitDir(dx, dy) { var L = Math.hypot(dx, dy) || 1; return { x:dx / L, y:dy / L }; }
   function smoothPath(pts, r, ox, oy) {
     ox = ox || 0; oy = oy || 0;
     var F = function (p) { return (p.x + ox) + ' ' + (p.y + oy); };
@@ -1076,6 +1127,26 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       d += ' L' + F(A) + ' Q' + F(p1) + ' ' + F(B);
     }
     d += ' L' + F(pts[pts.length - 1]);
+    return d;
+  }
+  /* v15: Catmull-Rom → 三次贝塞尔，把避障折线变成流畅曲线（仍经过所有避障拐点） */
+  function smoothBezierPath(pts, ox, oy) {
+    ox = ox || 0; oy = oy || 0;
+    if (!pts || pts.length < 2) return '';
+    var P = [];
+    pts.forEach(function (p) {
+      if (!P.length || Math.hypot(p.x - P[P.length - 1].x, p.y - P[P.length - 1].y) > 0.6) P.push(p);
+    });
+    if (P.length < 2) return '';
+    var F = function (p) { return (p.x + ox) + ' ' + (p.y + oy); };
+    var d = 'M' + F(P[0]);
+    var TENSION = 1.0;
+    for (var i = 0; i < P.length - 1; i++) {
+      var p0 = P[i - 1] || P[i], p1 = P[i], p2 = P[i + 1], p3 = P[i + 2] || P[i + 1];
+      var c1x = p1.x + (p2.x - p0.x) / 6 * TENSION, c1y = p1.y + (p2.y - p0.y) / 6 * TENSION;
+      var c2x = p2.x - (p3.x - p1.x) / 6 * TENSION, c2y = p2.y - (p3.y - p1.y) / 6 * TENSION;
+      d += ' C' + (c1x + ox) + ' ' + (c1y + oy) + ' ' + (c2x + ox) + ' ' + (c2y + oy) + ' ' + F(p2);
+    }
     return d;
   }
   function samplePath(pts) {
@@ -1130,61 +1201,32 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   }
 
   /* 候选：直连柔和曲线 / 上绕 / 下绕 / 左绕 / 右绕；按「穿障点数 → 长度 → 直连优先」评分 */
-  function routeRel(a, b, seed, offX, offY) {
-    var A = relAnchors(a, b), obs = relObstacles(a, b);
-    var lane = 26 + ((seed || 0) % 6) * 16;
-    var midX = (A.s1.x + A.s2.x) / 2, midY = (A.s1.y + A.s2.y) / 2;
-    var cands = [];
-    var directPts = [A.p1, A.s1, { x:midX, y:A.s1.y }, { x:midX, y:A.s2.y }, A.s2, A.p2];
-    var directD = 'M' + (A.p1.x + offX) + ' ' + (A.p1.y + offY) +
-      ' L' + (A.s1.x + offX) + ' ' + (A.s1.y + offY) +
-      ' C' + (midX + offX) + ' ' + (A.s1.y + offY) + ' ' + (midX + offX) + ' ' + (A.s2.y + offY) + ' ' + (A.s2.x + offX) + ' ' + (A.s2.y + offY) +
-      ' L' + (A.p2.x + offX) + ' ' + (A.p2.y + offY);
-    cands.push({ cost:routeCost(directPts, obs), bias:0, d:directD, pts:directPts, mid:{ x:midX, y:midY } });
-    var minTop = 1e9, maxBot = -1e9, minLeft = 1e9, maxRight = -1e9;
-    obs.forEach(function (o) {
-      minTop = Math.min(minTop, o.y); maxBot = Math.max(maxBot, o.y + o.h);
-      minLeft = Math.min(minLeft, o.x); maxRight = Math.max(maxRight, o.x + o.w);
-    });
-    if (minTop < 1e9) {
-      [minTop - lane, maxBot + lane].forEach(function (cy, k) {
-        var pts = [A.p1, A.s1, { x:A.s1.x, y:cy }, { x:A.s2.x, y:cy }, A.s2, A.p2];
-        cands.push({ cost:routeCost(pts, obs), bias:1 + k, pts:pts, mid:{ x:midX, y:cy } });
-      });
-      [minLeft - lane, maxRight + lane].forEach(function (cx, k) {
-        var pts = [A.p1, A.s1, { x:cx, y:A.s1.y }, { x:cx, y:A.s2.y }, A.s2, A.p2];
-        cands.push({ cost:routeCost(pts, obs), bias:3 + k, pts:pts, mid:{ x:cx, y:midY } });
-      });
-    }
-    /* v13: 局部绕行候选——只绕开直连真正穿过的卡片，避免"绕整个画布"反而穿更多 */
-    var dsp = samplePath(directPts);
-    var hitObs = obs.filter(function (o) {
-      for (var q = 0; q < dsp.length; q++) {
-        var p = dsp[q];
-        if (p.x > o.x - 8 && p.x < o.x + o.w + 8 && p.y > o.y - 8 && p.y < o.y + o.h + 8) return true;
-      }
-      return false;
-    }).slice(0, 5);
-    hitObs.forEach(function (o, oi) {
-      var gap = 14;
-      [[o.y - gap, 'y'], [o.y + o.h + gap, 'y'], [o.x - gap, 'x'], [o.x + o.w + gap, 'x']].forEach(function (ch, ci) {
-        var pts = ch[1] === 'y'
-          ? [A.p1, A.s1, { x:A.s1.x, y:ch[0] }, { x:A.s2.x, y:ch[0] }, A.s2, A.p2]
-          : [A.p1, A.s1, { x:ch[0], y:A.s1.y }, { x:ch[0], y:A.s2.y }, A.s2, A.p2];
-        cands.push({ cost:routeCost(pts, obs), bias:6 + oi * 4 + ci, pts:pts,
-          mid:{ x:(A.s1.x + A.s2.x) / 2, y:ch[1] === 'y' ? ch[0] : (A.s1.y + A.s2.y) / 2 } });
-      });
-    });
-    var score = function (c) { return c.cost.hit * 100000 + relCrossCost(c.pts) * 300 + c.cost.len + c.bias * 400; };
-    var best = cands[0];
-    cands.forEach(function (c) { if (score(c) < score(best)) best = c; });
-    var d = best.pts ? smoothPath(best.pts, 18, offX, offY) : best.d;
-    return { d:d, mx:best.mid.x + offX, my:best.mid.y + offY,
-      p1:{ x:A.p1.x + offX, y:A.p1.y + offY }, p2:{ x:A.p2.x + offX, y:A.p2.y + offY },
-      hits:best.cost.hit, pts:best.pts };
+  /* v17: 起点法向 → 中间节点 → 终点法向，两段三次贝塞尔（端点垂直插入卡片，中间节点可拖） */
+  function routeRel(a, b, seed, offX, offY, r) {
+    var A = relAnchors(a, b, r);
+    var p0 = A.p1, p3 = A.p2, M = A.node;
+    var d1 = unitDir(M.x - p0.x, M.y - p0.y), d2 = unitDir(p3.x - M.x, p3.y - M.y);
+    var uv = { x:d1.x + d2.x, y:d1.y + d2.y };
+    if (Math.hypot(uv.x, uv.y) < 0.2) uv = { x:-d1.y, y:d1.x };
+    var u = unitDir(uv.x, uv.y);
+    var L1 = Math.hypot(M.x - p0.x, M.y - p0.y), L2 = Math.hypot(p3.x - M.x, p3.y - M.y);
+    var e1 = Math.max(20, Math.min(220, L1 * 0.5));
+    var e2 = Math.max(20, Math.min(220, L2 * 0.5));
+    var eh = Math.max(14, Math.min(200, Math.min(L1, L2) * 0.4));
+    var k1 = { x:p0.x + A.n1.x * e1, y:p0.y + A.n1.y * e1 };
+    var k2 = { x:M.x - u.x * eh, y:M.y - u.y * eh };
+    var k3 = { x:M.x + u.x * eh, y:M.y + u.y * eh };
+    var k4 = { x:p3.x + A.n2.x * e2, y:p3.y + A.n2.y * e2 };
+    var F = function (p) { return (p.x + offX) + ' ' + (p.y + offY); };
+    var d = 'M' + F(p0) + ' C' + F(k1) + ' ' + F(k2) + ' ' + F(M) +
+      ' C' + F(k3) + ' ' + F(k4) + ' ' + F(p3);
+    return { d:d, mx:M.x + offX, my:M.y + offY, node:M, base:A.base,
+      p1:{ x:p0.x + offX, y:p0.y + offY }, p2:{ x:p3.x + offX, y:p3.y + offY },
+      s1:A.s1, s2:A.s2 };
   }
   function labelWidth(label) { return Math.max(30, label.length * 12 + 18); }
   function drawRels() {
+    stage.classList.toggle('rel-editing', !!selRel);
     relWire.innerHTML = '';
     _relDrawn = [];
     var defs = svgEl('defs', {}), cols = {};
@@ -1194,41 +1236,63 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       var mk = svgEl('marker', { id:id, viewBox:'0 0 10 10', refX:'9', refY:'5', markerWidth:'7', markerHeight:'7', orient:'auto-start-reverse' });
       mk.appendChild(svgEl('path', { d:'M0,0 L10,5 L0,10 z', fill:c })); defs.appendChild(mk);
     });
+    var DIMC = opt.theme === 'dark' ? '#475569' : '#c9cdd4';
+    var dmk = svgEl('marker', { id:'rarw-dim', viewBox:'0 0 10 10', refX:'9', refY:'5', markerWidth:'7', markerHeight:'7', orient:'auto-start-reverse' });
+    dmk.appendChild(svgEl('path', { d:'M0,0 L10,5 L0,10 z', fill:DIMC })); defs.appendChild(dmk);
     relWire.appendChild(defs);
+    /* v17: 手柄/端点统一放进最后渲染的图层，避免被其他连线的 16px 命中区盖住 */
+    var handG = svgEl('g', { 'class':'rel-handles' });
     rels.forEach(function (r, idx) {
       var a = nodeById.get(r.from), b = nodeById.get(r.to);
       if (!a || !b || !elMap.has(a) || !elMap.has(b)) return;
-      var c = relColor(r), isSel = selRel === r.id;
-      var rt = routeRel(a, b, idx, OFF, OFF);
-      relTrack(rt.pts);
+      var isSel = selRel === r.id;
+      var active = !sel || sel === a || sel === b || (selSet.size > 1 && (selSet.has(a) || selSet.has(b)));
+      var DIMC2 = opt.theme === 'dark' ? '#475569' : '#c9cdd4';
+      var c = active ? relColor(r) : DIMC2;
+      var rt = routeRel(a, b, idx, OFF, OFF, r);
       if (isSel) relWire.appendChild(svgEl('path', { d:rt.d, 'class':'rel-halo' }));
-      var main = svgEl('path', { d:rt.d, 'class':'rel-path', stroke:c, 'stroke-width':isSel ? 3 : (r.width || 2),
-        'marker-end':'url(#rarw-' + c.replace(/[^a-z0-9]/gi, '') + ')' });
+      var main = svgEl('path', { d:rt.d, 'class':'rel-path', stroke:c, 'stroke-width':isSel ? 3 : (active ? (r.width || 2) : 1.2),
+        'marker-end':'url(#rarw-' + (active ? c.replace(/[^a-z0-9]/gi, '') : 'dim') + ')' });
       if (r.dash) main.setAttribute('stroke-dasharray', '6 4');
       relWire.appendChild(main);
       var hit = svgEl('path', { d:rt.d, 'class':'rel-hit' }); hit.dataset.rel = r.id; relWire.appendChild(hit);
       if (r.label) {
-        var tw = labelWidth(r.label);
-        relWire.appendChild(svgEl('rect', { x:rt.mx - tw / 2, y:rt.my - 12, width:tw, height:24, rx:7,
-          'class':'rel-label-bg', fill:T('node'), stroke:T('nodeBd'), 'stroke-width':'1' }));
-        var t = svgEl('text', { x:rt.mx, y:rt.my + 4, 'text-anchor':'middle', 'class':'rel-label',
-          fill:T('relText'), stroke:T('node') });
+        var t = svgEl('text', { x:rt.mx, y:rt.my - 13, 'text-anchor':'middle', 'class':'rel-label',
+          fill:active ? T('relText') : DIMC2, stroke:'#fff' });
         t.textContent = r.label; relWire.appendChild(t);
       }
-      [rt.p1, rt.p2].forEach(function (pt) {
-        var dot = svgEl('circle', { cx:pt.x, cy:pt.y, r:isSel ? 5 : 3.5, fill:c, stroke:'#fff', 'stroke-width':'1.2', 'class':'rel-dot' });
-        dot.dataset.rel = r.id; relWire.appendChild(dot);
-        if (isSel) relWire.appendChild(svgEl('circle', { cx:pt.x, cy:pt.y, r:9, fill:'none', stroke:c, 'stroke-width':'1.5', 'pointer-events':'none' }));
-      });
+      /* v17: 手柄——起点/终点可拖换边，中点可拖改弧度 */
+      var startDot = svgEl('circle', { cx:rt.p1.x, cy:rt.p1.y, r:isSel ? 7 : 5, fill:c, stroke:'#fff', 'stroke-width':'1.5', 'class':'rel-dot' });
+      startDot.dataset.rel = r.id; startDot.dataset.h = 'a'; handG.appendChild(startDot);
+      var endDot = svgEl('circle', { cx:rt.p2.x, cy:rt.p2.y, r:isSel ? 7 : 5, fill:c, stroke:'#fff', 'stroke-width':'1.5', 'class':'rel-dot' });
+      endDot.dataset.rel = r.id; endDot.dataset.h = 'b'; handG.appendChild(endDot);
+      if (isSel) {
+        handG.appendChild(svgEl('circle', { cx:rt.p1.x, cy:rt.p1.y, r:11, fill:'none', stroke:c, 'stroke-width':'1.5', 'pointer-events':'none' }));
+        handG.appendChild(svgEl('circle', { cx:rt.p2.x, cy:rt.p2.y, r:11, fill:'none', stroke:c, 'stroke-width':'1.5', 'pointer-events':'none' }));
+        var midDot = svgEl('circle', { cx:rt.mx, cy:rt.my, r:6, fill:'#fff', stroke:c, 'stroke-width':'2', 'class':'rel-handle' });
+        midDot.dataset.rel = r.id; midDot.dataset.h = 'm'; handG.appendChild(midDot);
+        var midHit = svgEl('circle', { cx:rt.mx, cy:rt.my, r:16, fill:'transparent', 'class':'rel-handle-hit' });
+        midHit.dataset.rel = r.id; midHit.dataset.h = 'm'; handG.appendChild(midHit);
+        /* 端点拖拽中：显示目标卡片四条边的吸附点 */
+        if (relDrag) {
+          var CB = boxOf(relDrag.kind === 'a' ? a : b);
+          ['l', 'r', 't', 'b'].forEach(function (s) {
+            var sp = sidePt(CB, s), on = relDrag.snap === s;
+            handG.appendChild(svgEl('circle', { cx:sp.x + OFF, cy:sp.y + OFF, r:on ? 8 : 4.5,
+              fill:on ? c : '#fff', stroke:c, 'stroke-width':on ? 2 : 1.5,
+              'class':'rel-snap', 'pointer-events':'none' }));
+          });
+        }
+      }
     });
+    relWire.appendChild(handG);
     if (relMode && relFrom && relPreview) {
       var a = relFrom && relFrom.id ? relFrom : nodeById.get(relFrom);
       if (a && elMap.has(a)) {
-        var fake = { x:relPreview.x, y:relPreview.y, _w:1, _h:1, _noProj:true };
-        var A = relAnchors(a, fake);
-        var x1 = A.p1.x + OFF, y1 = A.p1.y + OFF, x2 = relPreview.x + OFF, y2 = relPreview.y + OFF;
-        var mm = (x1 + x2) / 2;
-        relWire.appendChild(svgEl('path', { d:'M' + x1 + ' ' + y1 + ' C' + mm + ' ' + y1 + ' ' + mm + ' ' + y2 + ' ' + x2 + ' ' + y2,
+        var V = vis(a), sx = V.x + V.w / 2, sy = V.y + V.h / 2;
+        var x1 = sx + OFF, y1 = sy + OFF, x2 = relPreview.x + OFF, y2 = relPreview.y + OFF;
+        var dx = Math.max(48, Math.abs(x2 - x1) / 2), sg = x2 >= x1 ? 1 : -1;
+        relWire.appendChild(svgEl('path', { d:'M' + x1 + ' ' + y1 + ' C' + (x1 + dx * sg) + ' ' + y1 + ' ' + (x2 - dx * sg) + ' ' + y2 + ' ' + x2 + ' ' + y2,
           'class':'rel-preview', stroke:T('rel') }));
       }
     }
@@ -1245,6 +1309,53 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   function deleteRel(id) {
     pushUndo(); rels = rels.filter(function (r) { return r.id !== id; });
     selRel = null; persist(); render(); toast('连线已删除');
+  }
+  /* ================= v17: 连线手柄拖拽 ================= */
+  var relDrag = null, _relMove = null, _relUp = null;
+  function worldAt(e) {
+    var r = stage.getBoundingClientRect();
+    return { x:(e.clientX - r.left - tx) / scale, y:(e.clientY - r.top - ty) / scale };
+  }
+  function startRelDrag(e, r, kind) {
+    var a = nodeById.get(r.from), b = nodeById.get(r.to);
+    if (!a || !b || !elMap.has(a) || !elMap.has(b)) return;
+    e.preventDefault(); e.stopPropagation();
+    var R = relAnchors(a, b, r);
+    relDrag = { r:r, kind:kind, a:a, b:b, snap:null, moved:false, base:R.base };
+    selRel = r.id; sel = null; applySelection(); syncPanel(); drawRels(); setTip();
+    stage.classList.add('rel-dragging');
+    _relMove = function (ev) { onRelDragMove(ev); };
+    _relUp = function () { endRelDrag(); };
+    window.addEventListener('mousemove', _relMove);
+    window.addEventListener('mouseup', _relUp);
+  }
+  function onRelDragMove(e) {
+    if (!relDrag) return;
+    var d = relDrag, w = worldAt(e);
+    if (!d.moved) { d.moved = true; pushUndo(); }
+    if (d.kind === 'm') {
+      d.r.bend = { x:Math.round(w.x - d.base.x), y:Math.round(w.y - d.base.y) };
+    } else {
+      var CB = boxOf(d.kind === 'a' ? d.a : d.b), best = null, bd = 1e9;
+      ['l', 'r', 't', 'b'].forEach(function (s) {
+        var sp = sidePt(CB, s), dd = Math.hypot(sp.x - w.x, sp.y - w.y);
+        if (dd < bd) { bd = dd; best = s; }
+      });
+      d.snap = best;
+      if (d.kind === 'a') d.r.aS = best; else d.r.bS = best;
+    }
+    drawRels();
+  }
+  function endRelDrag() {
+    if (!relDrag) return;
+    window.removeEventListener('mousemove', _relMove);
+    window.removeEventListener('mouseup', _relUp);
+    stage.classList.remove('rel-dragging');
+    var d = relDrag; relDrag = null; _relMove = null; _relUp = null;
+    if (d.moved) {
+      persist(); render();
+      toast(d.kind === 'm' ? '弧度已更新（右键可重置）' : '连接点已更新（右键可恢复自动）');
+    } else { drawRels(); }
   }
   function editRel(r) {
     var nc = r.color, nd = !!r.dash;
@@ -1266,6 +1377,14 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       { icon:'✎', label:'编辑连线 / 文案', act:function () { editRel(r); } },
       { icon:'🎨', label:'连线颜色', act:function () { openColorPalette({ x:innerWidth / 2, y:innerHeight / 2 }, r.color, function (c) { pushUndo(); r.color = c; persist(); render(); }); } },
       { icon:'┄', label:r.dash ? '改为实线' : '改为虚线', act:function () { pushUndo(); r.dash = !r.dash; persist(); render(); } },
+      { icon:'↺', label:'重置弧度', act:function () {
+        if (!r.bend) { toast('当前已是自动弧度'); return; }
+        pushUndo(); delete r.bend; persist(); render(); toast('弧度已重置');
+      } },
+      { icon:'⌖', label:'锚点恢复自动', act:function () {
+        if (!r.aS && !r.bS && !r.bend) { toast('当前已是自动锚点'); return; }
+        pushUndo(); delete r.aS; delete r.bS; delete r.bend; persist(); render(); toast('锚点已恢复自动');
+      } },
       { divider:true },
       { icon:'🗑', label:'删除这条连线', danger:true, act:function () { deleteRel(r.id); } }
     ];
@@ -1785,8 +1904,20 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   }
 
   /* ================= 视图 ================= */
+  /* v17: 缩放后强制重新光栅化 —— transform:scale 是 GPU 矩阵变换，不会重算文字位图，
+     初始以 scale=1 光栅化再缩小就会发糊；点击节点因样式变化触发重绘才变清晰。 */
+  var _lastScale = null, _rasterT = 0;
   function applyT() {
     world.style.transform = 'translate(' + tx + 'px,' + ty + 'px) scale(' + scale + ')';
+    if (_lastScale === null || Math.abs(_lastScale - scale) > 0.001) {
+      _lastScale = scale;
+      clearTimeout(_rasterT);
+      _rasterT = setTimeout(function () {
+        world.style.willChange = 'auto';
+        void world.offsetWidth;
+        world.style.willChange = 'transform';
+      }, 100);
+    }
     updateZoomLabel();
     drawMini();
   }
@@ -2952,6 +3083,12 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   window.addEventListener('resize', function () { drawMini(); });
 
   // 连线点击 / 双击 / 预览线 / 浮层关闭
+  relWire.addEventListener('mousedown', function (e) {
+    var h = e.target.dataset && e.target.dataset.h;
+    if (!h) return;
+    var r = relById(e.target.dataset.rel);
+    if (r) startRelDrag(e, r, h);
+  });
   relWire.addEventListener('click', function (e) {
     var id = e.target.dataset && e.target.dataset.rel;
     if (id) { e.stopPropagation(); selectRel(id); }
